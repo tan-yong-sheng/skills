@@ -31,6 +31,7 @@ import subprocess
 import sys
 from typing import Any
 
+GH_TIMEOUT = 60
 PAGE = 100
 MAX_PAGES = 10
 SNIPPET_CAP = 240
@@ -69,12 +70,16 @@ def die(message: str, code: int = 1) -> "None":
 
 
 def gh(args: list[str], stdin: str | None = None) -> str:
-    proc = subprocess.run(
-        ["gh", *args],
-        input=stdin,
-        capture_output=True,
-        text=True,
-    )
+    try:
+        proc = subprocess.run(
+            ["gh", *args],
+            input=stdin,
+            capture_output=True,
+            text=True,
+            timeout=GH_TIMEOUT,
+        )
+    except subprocess.TimeoutExpired:
+        die(f"gh {' '.join(args[:2])} timed out after {GH_TIMEOUT}s", 1)
     if proc.returncode != 0:
         detail = (proc.stderr or proc.stdout or f"exit {proc.returncode}").strip()
         die(f"gh {' '.join(args[:2])} failed: {detail[:400]}", 1)
@@ -194,7 +199,10 @@ def cmd_reply(args: argparse.Namespace) -> int:
     foreign = check_ownership(args.id, owner, repo, number)
     if foreign:
         die(foreign, 1)
-    graphql(REPLY_MUTATION, {"threadId": args.id, "body": args.body})
+    body = (args.body or "").strip()
+    if not body:
+        die("--body must not be empty", 2)
+    graphql(REPLY_MUTATION, {"threadId": args.id, "body": body})
     print(f"Replied on review thread {args.id}.")
     return 0
 

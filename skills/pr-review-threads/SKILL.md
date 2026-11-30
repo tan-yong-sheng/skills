@@ -60,4 +60,13 @@ to act on a thread from another repository.
 
 `reply` posts a reply on the thread without resolving it. Use it when the
 reviewer asked a question you can answer now, and the thread still needs the
-author to look again.
+author to look again. The body must not be empty.
+
+## Tests
+
+The script carries the guards the old tool used to carry, so it has its own
+tests. Run them after changing the script:
+
+```bash
+python3 -m unittest discover -s tests
+```
