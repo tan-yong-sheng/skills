@@ -68,8 +68,10 @@ command of a pipe or `;` chain. Exit 4 is a contradiction: correct the account f
 | `scripts/trace_timeline.py` | Numbered steps, `--files` table, `--why STEP` chain | 0 · 2 filter matched nothing · 3 |
 | `scripts/claim_checker.py` | Typed claims vs the recording | 0 all supported · 2 weak · 3 · 4 contradicted |
 
-All support `--help`, `--sample` and `--output json`. `trace_core.py` is the shared parser;
-each harness is a `SourceAdapter` entry in its `ADAPTERS` registry (home dir env var, file
+All support `--help`, `--sample` and `--output json`. `trace_core.py` is the shared-parser facade;
+the implementation is split by responsibility into `trace_model.py`, `trace_effects.py`,
+`trace_parsers.py`, `trace_sources.py` and `trace_sample.py` (each under the per-file token
+gate). Each harness is a `SourceAdapter` entry in the `ADAPTERS` registry (home dir env var, file
 globs, record detection, parser, tool-name aliases). Pi sessions live under
 `~/.pi/agent/sessions/` (`PI_CODING_AGENT_DIR` respected) and are enabled by default.
 
