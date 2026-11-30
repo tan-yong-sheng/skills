@@ -36,6 +36,10 @@ PAGE = 100
 MAX_PAGES = 10
 SNIPPET_CAP = 240
 LISTED_CAP = 25
+# The GraphQL calls below go to the default `gh` host. A pull request on a
+# GitHub Enterprise host has different thread ids, so refuse it instead of
+# resolving a thread against the wrong server.
+DEFAULT_HOSTS = {"github.com", "www.github.com"}
 
 THREAD_LIST_QUERY = (
     "query($owner:String!,$repo:String!,$number:Int!,$cursor:String){"
@@ -115,6 +119,9 @@ def resolve_pr(pr: str, repo: str | None) -> tuple[str, str, int]:
     # .../owner/repo/pull/<n>
     if len(parts) < 4 or parts[-2].lower() != "pull":
         die(f"could not resolve owner/repo/number from {url!r}", 1)
+    host = parts[-5] if len(parts) >= 5 else ""
+    if host and host.lower() not in DEFAULT_HOSTS:
+        die(f"only github.com is supported, not {host!r}", 1)
     return parts[-4], parts[-3], int(number)
 
 

@@ -9,7 +9,10 @@ The merge guard refuses `gh pr merge` while any review thread on the PR is
 unresolved. This skill lists those threads, lets you answer a reviewer, and
 closes the threads whose concern is actually handled.
 
-Needs an authenticated `gh` (2.x) on `PATH`; nothing else.
+Needs `python3` and an authenticated `gh` (2.x) on `PATH`; nothing else.
+Only `github.com` pull requests are supported — a pull request on a GitHub
+Enterprise host is refused, because thread ids live on the host the pull
+request came from.
 
 ## Never write your own GraphQL
 

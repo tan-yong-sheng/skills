@@ -97,6 +97,18 @@ class ResolvePrTest(unittest.TestCase):
                 pr_threads.resolve_pr("1", None)
         self.assertEqual(ctx.exception.code, 1)
 
+    def test_rejects_a_host_other_than_github_com(self):
+        # Thread ids live on the GitHub host the pull request came from, so a
+        # GitHub Enterprise host is refused rather than resolved against the
+        # default host.
+        def fake_gh(args, stdin=None):
+            return '{"number": 7, "url": "https://ghe.example.com/o/r/pull/7"}'
+
+        with mock.patch.object(pr_threads, "gh", fake_gh):
+            with self.assertRaises(SystemExit) as ctx:
+                pr_threads.resolve_pr("7", None)
+        self.assertEqual(ctx.exception.code, 1)
+
 
 class OwnershipTest(unittest.TestCase):
     def test_thread_from_another_pull_request_is_refused(self):
