@@ -1,0 +1,4 @@
+# Benchmark logs and caches — large transient eval artifacts, not source.
+**/.bench/
+__pycache__/
+*.pyc

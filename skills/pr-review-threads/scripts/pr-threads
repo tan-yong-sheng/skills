@@ -1,0 +1,290 @@
+#!/usr/bin/env python3
+"""pr-threads: list, reply to, and resolve GitHub pull-request review threads.
+
+  pr-threads list   <pr> [--repo owner/name]
+  pr-threads reply  <pr> --id ID --body "text" [--repo owner/name]
+  pr-threads resolve <pr> (--id ID [--id ID ...] | --outdated | --all)
+                    --disposition addressed|non-actionable [--reason "text"]
+                    [--repo owner/name]
+
+<pr> is a PR number, URL, or branch name. Without --repo, the repo comes from
+the URL or from the current checkout.
+
+Resolve requires a disposition on purpose: a thread is closed as "addressed"
+only when the requested change is actually in the branch, and as
+"non-actionable" (with a reason) when the comment does not require a change.
+--outdated/--all resolve every matching thread in one call and refuse to run
+when the thread listing was truncated, so a partial list is never mistaken for
+the whole set.
+
+Exit codes
+  0  the action succeeded
+  1  the action failed (message on stderr)
+  2  bad arguments
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import subprocess
+import sys
+from typing import Any
+
+PAGE = 100
+MAX_PAGES = 10
+SNIPPET_CAP = 240
+LISTED_CAP = 25
+
+THREAD_LIST_QUERY = (
+    "query($owner:String!,$repo:String!,$number:Int!,$cursor:String){"
+    "repository(owner:$owner,name:$repo){pullRequest(number:$number){"
+    f"reviewThreads(first:{PAGE},after:$cursor){{"
+    "nodes{id isResolved isOutdated path line "
+    "comments(first:3){nodes{author{login} body createdAt}}}"
+    "pageInfo{hasNextPage endCursor}}"
+    "}}}"
+)
+
+RESOLVE_MUTATION = (
+    "mutation($threadId:ID!){resolveReviewThread(input:{threadId:$threadId})"
+    "{thread{id isResolved}}}"
+)
+
+REPLY_MUTATION = (
+    "mutation($threadId:ID!,$body:String!){"
+    "addPullRequestReviewThreadReply(input:{pullRequestReviewThreadId:$threadId,body:$body})"
+    "{comment{id}}}"
+)
+
+THREAD_OWNER_QUERY = (
+    "query($threadId:ID!){node(id:$threadId){... on PullRequestReviewThread{"
+    "pullRequest{number repository{nameWithOwner}}}}}"
+)
+
+
+def die(message: str, code: int = 1) -> "None":
+    print(message, file=sys.stderr)
+    sys.exit(code)
+
+
+def gh(args: list[str], stdin: str | None = None) -> str:
+    proc = subprocess.run(
+        ["gh", *args],
+        input=stdin,
+        capture_output=True,
+        text=True,
+    )
+    if proc.returncode != 0:
+        detail = (proc.stderr or proc.stdout or f"exit {proc.returncode}").strip()
+        die(f"gh {' '.join(args[:2])} failed: {detail[:400]}", 1)
+    return proc.stdout
+
+
+def graphql(query: str, variables: dict[str, Any]) -> dict[str, Any]:
+    payload = json.dumps({"query": query, "variables": variables})
+    out = gh(["api", "graphql", "--input", "-"], stdin=payload)
+    try:
+        data = json.loads(out)
+    except json.JSONDecodeError:
+        die("gh api graphql returned non-JSON output", 1)
+    if data.get("errors"):
+        messages = "; ".join(
+            str(e.get("message", e)) for e in data["errors"] if isinstance(e, dict)
+        )
+        die(f"GraphQL error: {messages[:400]}", 1)
+    return data.get("data") or {}
+
+
+def resolve_pr(pr: str, repo: str | None) -> tuple[str, str, int]:
+    args = ["pr", "view", pr, "--json", "number,url"]
+    if repo:
+        args += ["-R", repo]
+    try:
+        data = json.loads(gh(args))
+    except json.JSONDecodeError:
+        die("gh pr view returned non-JSON output", 1)
+    number = data.get("number")
+    url = data.get("url", "") or ""
+    parts = [p for p in url.split("/") if p]
+    # .../owner/repo/pull/<n>
+    if len(parts) < 4 or parts[-2].lower() != "pull":
+        die(f"could not resolve owner/repo/number from {url!r}", 1)
+    return parts[-4], parts[-3], int(number)
+
+
+def fetch_threads(owner: str, repo: str, number: int) -> tuple[list[dict[str, Any]], bool]:
+    threads: list[dict[str, Any]] = []
+    cursor: str | None = None
+    truncated = False
+    for _ in range(MAX_PAGES):
+        variables: dict[str, Any] = {"owner": owner, "repo": repo, "number": number}
+        if cursor:
+            variables["cursor"] = cursor
+        data = graphql(THREAD_LIST_QUERY, variables)
+        pr = (data.get("repository") or {}).get("pullRequest") or {}
+        page = pr.get("reviewThreads") or {}
+        threads.extend(page.get("nodes") or [])
+        info = page.get("pageInfo") or {}
+        if not info.get("hasNextPage"):
+            return threads, False
+        cursor = info.get("endCursor")
+        if not cursor:
+            return threads, True
+    return threads, True
+
+
+def thread_owner(thread_id: str) -> tuple[str, int] | None:
+    data = graphql(THREAD_OWNER_QUERY, {"threadId": thread_id})
+    node = data.get("node") or {}
+    pr = node.get("pullRequest") or {}
+    repo = pr.get("repository") or {}
+    slug = repo.get("nameWithOwner")
+    number = pr.get("number")
+    if not slug or not number:
+        return None
+    return slug, int(number)
+
+
+def check_ownership(thread_id: str, owner: str, repo: str, number: int) -> str | None:
+    where = thread_owner(thread_id)
+    if where is None:
+        return f"thread {thread_id} does not belong to a pull request"
+    slug, other_number = where
+    if slug.lower() != f"{owner}/{repo}".lower() or other_number != number:
+        return (
+            f"thread {thread_id} belongs to {slug}#{other_number}, "
+            f"not {owner}/{repo}#{number}"
+        )
+    return None
+
+
+def format_threads(threads: list[dict[str, Any]], truncated: bool) -> str:
+    unresolved = [t for t in threads if not t.get("isResolved")]
+    if not unresolved:
+        if truncated:
+            return "No unresolved review threads (listing truncated; some threads may be missing)."
+        return "No unresolved review threads."
+    lines = [f"{len(unresolved)} unresolved review thread(s)" + (" (listing truncated)" if truncated else "") + ":"]
+    for t in unresolved[:LISTED_CAP]:
+        path = t.get("path")
+        line = t.get("line")
+        where = "(no path)" if path is None else f"{path}{'' if line is None else ':' + str(line)}"
+        comments = t.get("comments") or {}
+        first = (comments.get("nodes") or [None])[0]
+        who = f"@{first['author']['login']}" if first and first.get("author") else "unknown author"
+        body = " ".join((first or {}).get("body", "").split()).strip()
+        snippet = body[:SNIPPET_CAP] if first else "(no comment)"
+        outdated = " | outdated" if t.get("isOutdated") else ""
+        lines.append(f"- {t.get('id')} | {where}{outdated} | {who}: {snippet}")
+    if len(unresolved) > LISTED_CAP:
+        lines.append(f"... and {len(unresolved) - LISTED_CAP} more (not listed)")
+    return "\n".join(lines)
+
+
+def cmd_list(args: argparse.Namespace) -> int:
+    owner, repo, number = resolve_pr(args.pr, args.repo)
+    threads, truncated = fetch_threads(owner, repo, number)
+    print(format_threads(threads, truncated))
+    return 0
+
+
+def cmd_reply(args: argparse.Namespace) -> int:
+    owner, repo, number = resolve_pr(args.pr, args.repo)
+    foreign = check_ownership(args.id, owner, repo, number)
+    if foreign:
+        die(foreign, 1)
+    graphql(REPLY_MUTATION, {"threadId": args.id, "body": args.body})
+    print(f"Replied on review thread {args.id}.")
+    return 0
+
+
+def cmd_resolve(args: argparse.Namespace) -> int:
+    owner, repo, number = resolve_pr(args.pr, args.repo)
+    ids: list[str] = list(args.id or [])
+    if not ids:
+        threads, truncated = fetch_threads(owner, repo, number)
+        if truncated:
+            die(
+                "too many review threads to bulk-resolve safely; "
+                "pass explicit --id values from the list output",
+                1,
+            )
+        selected = [
+            t
+            for t in threads
+            if not t.get("isResolved") and (args.all or t.get("isOutdated"))
+        ]
+        ids = [t["id"] for t in selected]
+        if not ids:
+            label = "outdated " if args.outdated else ""
+            print(f"No unresolved {label}review threads to resolve.")
+            return 0
+    results: list[tuple[str, bool, str]] = []
+    for thread_id in ids:
+        foreign = check_ownership(thread_id, owner, repo, number)
+        if foreign:
+            results.append((thread_id, False, foreign))
+            continue
+        data = graphql(RESOLVE_MUTATION, {"threadId": thread_id})
+        thread = (data.get("resolveReviewThread") or {}).get("thread") or {}
+        if not thread.get("isResolved"):
+            results.append((thread_id, False, "thread did not report isResolved"))
+        else:
+            results.append((thread_id, True, ""))
+    failed = [r for r in results if not r[1]]
+    if failed:
+        detail = "; ".join(f"{tid}: {err}" for tid, _, err in failed)
+        die(
+            f"Resolved {len(results) - len(failed)}/{len(results)} thread(s) as "
+            f"{args.disposition}; {len(failed)} failed: {detail}",
+            1,
+        )
+    note = f" ({args.reason.strip()})" if args.reason and args.reason.strip() else ""
+    print(f"Resolved {len(results)} review thread(s) as {args.disposition}{note}.")
+    return 0
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(prog="pr-threads", add_help=True)
+    sub = parser.add_subparsers(dest="command", required=True)
+
+    p_list = sub.add_parser("list", help="list unresolved review threads")
+    p_list.add_argument("pr")
+    p_list.add_argument("--repo")
+    p_list.set_defaults(func=cmd_list)
+
+    p_reply = sub.add_parser("reply", help="reply to a review thread without resolving it")
+    p_reply.add_argument("pr")
+    p_reply.add_argument("--id", required=True, help="thread node id")
+    p_reply.add_argument("--body", required=True)
+    p_reply.add_argument("--repo")
+    p_reply.set_defaults(func=cmd_reply)
+
+    p_res = sub.add_parser("resolve", help="resolve review threads")
+    p_res.add_argument("pr")
+    p_res.add_argument("--id", action="append", help="thread node id (repeatable)")
+    group = p_res.add_mutually_exclusive_group()
+    group.add_argument("--outdated", action="store_true", help="resolve every outdated thread")
+    group.add_argument("--all", action="store_true", help="resolve every unresolved thread")
+    p_res.add_argument(
+        "--disposition",
+        required=True,
+        choices=["addressed", "non-actionable"],
+        help='"addressed" when the fix is in the branch, "non-actionable" (needs --reason) otherwise',
+    )
+    p_res.add_argument("--reason", help="required for --disposition non-actionable")
+    p_res.add_argument("--repo")
+    p_res.set_defaults(func=cmd_resolve)
+
+    args = parser.parse_args()
+    if args.command == "resolve":
+        if args.disposition == "non-actionable" and not (args.reason or "").strip():
+            die("--disposition non-actionable needs --reason explaining why", 2)
+        if not args.id and not args.outdated and not args.all:
+            die("resolve needs --id (repeatable), or --outdated, or --all", 2)
+    return args.func(args)
+
+
+if __name__ == "__main__":
+    sys.exit(main())
