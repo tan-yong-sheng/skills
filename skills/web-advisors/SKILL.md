@@ -118,11 +118,59 @@ A JSON `ok:true` with an empty or stale `response` is a known failure mode (see 
 
 ## Scripts
 
-- `scripts/advisor-ask.sh <site> "<prompt>" [flags] [--mode background|visible|auto]` - the advisor entry point (CDP, invisible by default).
+- `scripts/advisor-ask.sh <site> "<prompt>" [flags] [--mode background|visible|auto] [--contract]` - the advisor entry point (CDP, invisible by default).
+- `scripts/advisor-contract.py {build|parse|parse-file}` - the structured answer contract (prompt template and parser).
 - `scripts/advisor-doctor.sh [--json] [site ...]` - login/health probe for every roster site.
 - `scripts/advisor-browser.sh {start|login|stop|restart|status|ensure|ensure-visible}` - manage the CDP browser.
 - `scripts/advisor-cdp-target.cjs` - CDP target helper (`pick`, `ready`, `reload`, `fresh`, `close`, `diagnose`).
 - `scripts/ensure-browser.sh` - legacy extension-path browser check (not used by advisor runs).
+
+## Structured answers
+
+Pass `--contract` to get a machine-readable answer instead of prose:
+
+```
+scripts/advisor-ask.sh claude --contract "Should we cache answers by prompt hash?"
+```
+
+The prompt is wrapped in a template that asks for a verdict, a confidence level, the assumptions it rests on,
+the claims that can be checked, the things it could not determine, and the next action. The reply is parsed
+back and added under a `contract` key in the JSON:
+
+```json
+{
+  "contract": {
+    "ok": true,
+    "fields": {
+      "verdict": "Do not add a cache yet; first measure the duplicate-prompt rate.",
+      "confidence": "low",
+      "assumptions": ["..."],
+      "claims": ["..."],
+      "unknowns": ["..."],
+      "action": "Measure duplicate prompts for a week."
+    },
+    "missing": []
+  }
+}
+```
+
+The adapter's own payload is unchanged - the raw response text is still under `data[0].response`, so a caller
+that ignores `contract` still works. The parsed fields are an addition, not a replacement.
+
+`missing` lists the fields the advisor did not fill in. A reply that ignores the template entirely gives
+`ok: false` and every field missing; the raw text is still there to read.
+
+The helper is usable on its own:
+
+```
+scripts/advisor-contract.py build "<question>"    # print the wrapped prompt
+scripts/advisor-contract.py parse "<answer>"      # parse an answer to JSON
+```
+
+**Use the `claims` field, not the `verdict`, to decide whether to act.** The verdict is the advisor's opinion;
+the claims are the statements it says can be checked. An advisor that says "confidence: low" and names its
+unknowns is more useful than one that says "confidence: high" - Claude's answer to the caching question above
+was more valuable *because* it refused to commit.
 
 ## Tracing a run
 

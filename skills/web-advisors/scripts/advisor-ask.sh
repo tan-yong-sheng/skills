@@ -147,9 +147,58 @@ if [ "$#" -lt 2 ]; then
  exit 2
 fi
 
-SITE="$1"
-PROMPT="$2"
-shift 2
+# Arguments are parsed in any order: the site, the prompt, and the wrapper's
+# own flags can appear in any sequence, and anything left over goes to
+# opencli. The prompt is the first argument that is not the site and not a
+# wrapper flag.
+SITE=""
+PROMPT=""
+MODE=""
+CONTRACT=""
+REST=()
+_seen_site=0
+while [ "$#" -gt 0 ]; do
+ case "$1" in
+        --mode)
+ MODE="${2:-background}"
+ shift 2
+            ;;
+        --mode=*)
+ MODE="${1#--mode=}"
+ shift
+            ;;
+        --contract)
+ CONTRACT=1
+ shift
+            ;;
+        --contract=*)
+ CONTRACT="${1#--contract=}"
+ shift
+            ;;
+        -*)
+        # An unknown dash flag belongs to opencli, not to the wrapper.
+        REST+=("$1")
+ shift
+            ;;
+        *)
+ if [ "$_seen_site" -eq 0 ]; then
+ SITE="$1"; _seen_site=1
+ elif [ -z "$PROMPT" ]; then
+ PROMPT="$1"
+ else
+ REST+=("$1")
+ fi
+ shift
+            ;;
+ esac
+done
+
+if [ -z "$SITE" ] || [ -z "$PROMPT" ]; then
+ echo "usage: $0 <site> \"<prompt>\" [opencli ask flags...]" >&2
+ exit 2
+fi
+[ -z "$MODE" ] && MODE="background"
+[ -z "$CONTRACT" ] && CONTRACT=0
 
 # One advisor site, one ask at a time. The CDP bridge bypasses OpenCLI's
 # session lease (it talks straight to the page WebSocket), and `pick` closes
@@ -180,26 +229,68 @@ if command -v flock >/dev/null 2>&1 && [ -d "$LOCK_DIR" ]; then
  log "acquired $SITE lock"
 fi
 
-# Pull out the wrapper's own flags; everything else goes to opencli.
-MODE="background"
-REST=()
-while [ "$#" -gt 0 ]; do
- case "$1" in
-        --mode)
- MODE="${2:-background}"
- shift 2
-            ;;
-        --mode=*)
- MODE="${1#--mode=}"
- shift
-            ;;
-        *)
- REST+=("$1")
- shift
-            ;;
- esac
-done
+# Emit the final result on stdout.
+#
+# With --contract, the advisor's text is parsed into fields and added under
+# "contract". The adapter's own payload is left exactly as it was: the
+# response text is still there, so a caller that ignores the contract still
+# works, and the parsed fields are an addition, not a replacement.
+emit_result() { # emit_result <adapter json>
+ local out="$1"
+ if [ "$CONTRACT" != "1" ]; then
+ printf '%s\n' "$out"
+ return 0
+ fi
+ python3 - "$CONTRACT_SH" "$out" <<'PYEOF'
+import json, subprocess, sys
+helper, raw = sys.argv[1], sys.argv[2]
+try:
+ doc = json.loads(raw)
+except Exception:
+ print(raw)
+ sys.exit(0)
+text = ""
+data = doc.get("data")
+if isinstance(data, list) and data:
+ text = data[0].get("response", "") if isinstance(data[0], dict) else ""
+elif isinstance(data, dict):
+ text = data.get("answer_markdown", "")
+try:
+ out = subprocess.run([sys.executable, helper, "parse", text],
+                      capture_output=True, text=True, timeout=20)
+ parsed = json.loads(out.stdout) if out.stdout.strip() else {}
+except Exception:
+ parsed = {}
+if parsed:
+ doc["contract"] = {
+   "ok": parsed.get("ok", False),
+   "fields": parsed.get("fields", {}),
+   "missing": parsed.get("missing", []),
+ }
+print(json.dumps(doc, ensure_ascii=False))
+PYEOF
+}
+
+# --contract wraps the prompt in the structured answer template and parses
+# the reply back into fields. It is opt-in: a plain ask still returns prose,
+# which is what an ad-hoc question wants.
 set -- "${REST[@]+"${REST[@]}"}"
+
+CONTRACT_SH="$HERE/advisor-contract.py"
+if [ "$CONTRACT" = "1" ]; then
+ if [ ! -f "$CONTRACT_SH" ]; then
+ echo "ERROR: contract helper not found at $CONTRACT_SH" >&2
+ exit 1
+ fi
+ BUILT="$(python3 "$CONTRACT_SH" build "$PROMPT" 2>/dev/null || true)"
+ if [ -n "$BUILT" ]; then
+ PROMPT="$BUILT"
+ trace "contract" "prompt wrapped"
+ else
+ echo "ERROR: could not build the contract prompt" >&2
+ exit 1
+ fi
+fi
 
 # Perplexity needs one CDP-specific default. The adapter's incognito toggle
 # dispatches Ctrl+;, which is a native keypress and needs real visibility, so it
@@ -370,7 +461,7 @@ except Exception:
  rm -f /tmp/.advisor-ask-err.$$
  if [ "$LAST_RC" -eq 0 ] && printf '%s' "$LAST_OUT" | grep -q '"ok":true'; then
  trace "ok" "attempt=$attempt"
- printf '%s\n' "$LAST_OUT"
+ emit_result "$LAST_OUT"
  exit 0
  fi
  # Say WHY before retrying. The retry used to be silent, so a 6-minute run
@@ -392,6 +483,6 @@ done
 # stdout only. Adapters write diagnostics to stderr, and merging the two
 # (the old 2>&1) put a "[perplexity] closeTab..." line in front of the JSON,
 # which breaks any caller that parses the output as JSON.
-printf '%s\n' "$LAST_OUT"
+emit_result "$LAST_OUT"
 [ -n "$LAST_ERR" ] && printf '%s\n' "$LAST_ERR" >&2
 exit "$LAST_RC"
