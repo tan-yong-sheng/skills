@@ -121,8 +121,42 @@ A JSON `ok:true` with an empty or stale `response` is a known failure mode (see 
 - `scripts/advisor-ask.sh <site> "<prompt>" [flags] [--mode background|visible|auto]` - the advisor entry point (CDP, invisible by default).
 - `scripts/advisor-doctor.sh [--json] [site ...]` - login/health probe for every roster site.
 - `scripts/advisor-browser.sh {start|login|stop|restart|status|ensure|ensure-visible}` - manage the CDP browser.
-- `scripts/advisor-cdp-target.cjs` - CDP target helper (`pick`, `ready`, `reload`, `fresh`, `close`).
+- `scripts/advisor-cdp-target.cjs` - CDP target helper (`pick`, `ready`, `reload`, `fresh`, `close`, `diagnose`).
 - `scripts/ensure-browser.sh` - legacy extension-path browser check (not used by advisor runs).
+
+## Tracing a run
+
+Set `ADVISOR_ASK_TRACE=<file>` to get one line per stage with a millisecond stamp. The trace shows where a run
+actually spent its time and, on failure, a snapshot of the page:
+
+```
+1796424903146 lock waited 7ms
+1796424903510 composer ready=yes
+1796424903516 ask-start attempt=1
+1796424933653 ask-done attempt=1 rc=1
+1796424933836 failure-class quota-exhausted | COMPOSE_FAILED ...
+1796424933839 page {"modal":1,"modalText":["You've reached your free search limit ..."]}
+```
+
+Stages: `lock`, `browser`, `target`, `composer`, `ask-start`, `ask-done`, `ok`, `retry`, `failure-class`, `page`,
+`quota-skip`. The trace goes to stderr and to the file; stdout stays the adapter's pure JSON.
+
+The `failure-class` label names the cause from the page's own state, not from the adapter's error string:
+`composer-missing`, `submit-missing`, `login-wall`, `modal-blocking`, `quota-exhausted`, `target-lost`.
+
+## Quota cooldown
+
+Perplexity's free search quota is a hard limit. When it runs out, a modal covers the composer and every ask
+fails with `COMPOSE_FAILED` - which looks exactly like a broken adapter. The wrapper detects it, records a
+one-hour cooldown, and **skips that site** on later calls (exit code 3, instantly, no browser work).
+
+To force a retry anyway, delete the marker:
+
+```
+rm -f ~/.opencli/cdp-profile/.advisor-locks/perplexity.quota
+```
+
+Set `ADVISOR_QUOTA_COOLDOWN` to change the cooldown length in seconds (default 3600).
 
 ## Troubleshooting
 
@@ -130,7 +164,8 @@ A JSON `ok:true` with an empty or stale `response` is a known failure mode (see 
 |---------|-------|-----|
 | `AUTH_REQUIRED` or "composer not visible" | The login expired, or the page had not mounted yet. | `scripts/advisor-doctor.sh` to see which site; the user re-runs `scripts/advisor-browser.sh login`. |
 | "requires a logged-in &lt;site&gt; session" but the page IS logged in | The adapter's auth probe raced the page's session restore. | The wrapper already retries once with a fresh tab. If it persists, run `scripts/advisor-browser.sh stop` and retry. |
-| "Could not submit prompt (last: ... no-button)" on Perplexity | Perplexity's free search quota is exhausted; a modal swallows the click. | An account limit, not a bug. Use another advisor, or wait for the reset. |
+| "Could not submit prompt (last: ... no-button)" on Perplexity | Perplexity's free search quota is exhausted; a modal swallows the click. | The wrapper detects this and sets a quota cooldown, so later calls skip Perplexity instantly (exit 3). Use another advisor, or wait for the reset. |
+| `perplexity is in a quota cooldown` | A previous run hit the free search limit. | Wait for the reset, or `rm -f ~/.opencli/cdp-profile/.advisor-locks/perplexity.quota` to force a retry. |
 | `unknown advisor site` | The site is not in the roster. | Only `claude gemini chatgpt perplexity`. |
 | A window appeared on the desktop | A visible browser instance is running. | `scripts/advisor-browser.sh stop`. Background runs never create a window. |
 | `another advisor-ask for '<site>' is still running` | A second ask for the same site waited on the per-site lock past `ADVISOR_ASK_LOCK_TIMEOUT`. | Expected if you launched two asks for one site - they must serialize. Ask both questions in one prompt, or use a different advisor. |

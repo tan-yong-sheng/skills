@@ -53,6 +53,88 @@ export PATH="$HOME/.nvm/versions/node/v24.18.1/bin:$PATH"
 
 log() { printf '[advisor-ask] %s\n' "$*" >&2; }
 
+# ---------------------------------------------------------------------------
+# Lifecycle trace.
+#
+# An ask that fails used to cost up to 600s and leave no evidence of where
+# the time went, so the failure could not be told apart from the adapter's
+# error string alone. The trace records one line per stage with a millisecond
+# stamp, and on failure a one-shot page snapshot that classifies what the
+# page actually looked like.
+#
+# The trace goes to stderr and to $ADVISOR_ASK_TRACE (default: none). It never
+# touches stdout, which stays the adapter's pure JSON.
+# ---------------------------------------------------------------------------
+TRACE_FILE="${ADVISOR_ASK_TRACE:-}"
+TRACE_T0=$(date +%s%3N 2>/dev/null || echo 0)
+
+trace() { # trace <stage> <detail...>
+ local stage="$1"; shift
+ local now elapsed
+ now=$(date +%s%3N 2>/dev/null || echo 0)
+ elapsed=$(( now - TRACE_T0 ))
+ [ -n "$TRACE_FILE" ] && printf '%s %s %s\n' "$now" "$stage" "$*" >> "$TRACE_FILE"
+ log "trace ${stage} ${elapsed}ms $*"
+}
+
+# Classify a failed attempt from the page's own state, not from the error
+# string. Prints a compact reason to stderr and to the trace file.
+#
+# Perplexity's free tier has a hard search quota. When it runs out, a modal
+# covers the composer and every ask fails with COMPOSE_FAILED - which looks
+# exactly like a broken adapter. The quota block is detected here and turned
+# into a cooldown, so a blocked site is skipped instead of retried into.
+QUOTA_DIR=""
+QUOTA_REASON=""
+quota_dir() {
+ [ -n "$QUOTA_DIR" ] && { printf '%s' "$QUOTA_DIR"; return 0; }
+ local d="${PROFILE_DIR:-$HOME/.opencli/cdp-profile}/.advisor-locks"
+ mkdir -p "$d" 2>/dev/null || true
+ QUOTA_DIR="$d"
+ printf '%s' "$QUOTA_DIR"
+}
+
+mark_quota_cooldown() { # mark_quota_cooldown <site>
+ local site="$1" until now dir
+ dir="$(quota_dir)"
+ now=$(date +%s 2>/dev/null || echo 0)
+ until=$(( now + ${ADVISOR_QUOTA_COOLDOWN:-3600} ))
+ printf '%s\n' "$until" > "$dir/$site.quota" 2>/dev/null || true
+ log "quota exhausted for $site - skipping it for $(( until - now ))s"
+}
+
+quota_cooling_down() { # quota_cooling_down <site>
+ local site="$1" dir until now
+ dir="$(quota_dir)"
+ [ -f "$dir/$site.quota" ] || return 1
+ until="$(cat "$dir/$site.quota" 2>/dev/null || echo 0)"
+ now=$(date +%s 2>/dev/null || echo 0)
+ [ "$until" -gt "$now" ] || { rm -f "$dir/$site.quota" 2>/dev/null || true; return 1; }
+ return 0
+}
+
+classify_failure() { # classify_failure <targetId> <output>
+ local tid="$1" out="$2" diag reason
+ diag="$(node "$TARGET_SH" diagnose "$tid" 2>/dev/null || echo '{}')"
+ reason="$(printf '%s' "$out" | tr '\n' ' ' | head -c 200)"
+ case "$diag" in
+   *'"composer":false'*) reason="composer-missing | $reason" ;;
+   *'"loginWall":[1-9]'*) reason="login-wall | $reason" ;;
+ esac
+ if printf '%s' "$diag" | grep -qi "free search limit\|search limit reached\|quota"; then
+ reason="quota-exhausted | $reason"
+ elif printf '%s' "$diag" | grep -q '"modal":[1-9]'; then
+ reason="modal-blocking | $reason"
+ elif printf '%s' "$diag" | grep -q '"submit":false'; then
+ reason="submit-missing | $reason"
+ elif printf '%s' "$diag" | grep -q '"error"'; then
+ reason="target-lost | $reason"
+ fi
+ QUOTA_REASON="$reason"
+ trace "failure-class" "$reason"
+ [ -n "$TRACE_FILE" ] && printf '%s page %s\n' "$(date +%s%3N)" "$diag" >> "$TRACE_FILE"
+}
+
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 BROWSER_SH="$HERE/advisor-browser.sh"
 TARGET_SH="$HERE/advisor-cdp-target.cjs"
@@ -88,10 +170,13 @@ LOCK_FILE="$LOCK_DIR/$SITE.lock"
 LOCK_TIMEOUT="${ADVISOR_ASK_LOCK_TIMEOUT:-900}"
 if command -v flock >/dev/null 2>&1 && [ -d "$LOCK_DIR" ]; then
  exec {ADVISOR_LOCK_FD}>"$LOCK_FILE"
+ LOCK_T0=$(date +%s%3N 2>/dev/null || echo 0)
  if ! flock -w "$LOCK_TIMEOUT" "$ADVISOR_LOCK_FD"; then
  echo "ERROR: another advisor-ask for '$SITE' is still running after ${LOCK_TIMEOUT}s; try a different site or retry later" >&2
+ trace "lock" "timeout after ${LOCK_TIMEOUT}s"
  exit 1
  fi
+ trace "lock" "waited $(( $(date +%s%3N 2>/dev/null || echo 0) - LOCK_T0 ))ms"
  log "acquired $SITE lock"
 fi
 
@@ -156,6 +241,15 @@ case "$SITE" in
         ;;
 esac
 
+# A site whose quota is exhausted is skipped, not attempted. Perplexity's
+# free tier blocks for hours at a time, and each blocked attempt costs two
+# full timeouts.
+if quota_cooling_down "$SITE"; then
+ echo "ERROR: $SITE is in a quota cooldown (free search limit reached); skip it until the cooldown expires" >&2
+ trace "quota-skip" "$SITE"
+ exit 3
+fi
+
 # 1. Make sure the browser is up. The visible instance owns the profile
 # exclusively, so switching to it stops the invisible one.
 case "$MODE" in
@@ -164,12 +258,14 @@ case "$MODE" in
  echo "ERROR: could not start the invisible advisor browser; see ~/.opencli/cdp-profile/chrome.log" >&2
  exit 1
  fi
+ trace "browser" "background ready"
         ;;
  visible)
  if ! "$BROWSER_SH" ensure-visible; then
  echo "ERROR: could not start the visible advisor browser" >&2
  exit 1
  fi
+ trace "browser" "visible ready"
         ;;
  auto)
         # Prefer the invisible instance; only switch if the user has already
@@ -179,6 +275,9 @@ case "$MODE" in
  echo "ERROR: could not start any advisor browser" >&2
  exit 1
             }
+ trace "browser" "auto ready"
+ else
+ trace "browser" "auto ready"
  fi
         ;;
 esac
@@ -198,17 +297,24 @@ except Exception:
  pass' 2>/dev/null || true)"
  if [ -z "$TARGET_ID" ]; then
  echo "ERROR: could not create a CDP target for $SITE ($TARGET_URL)" >&2
+ trace "target" "failed to create"
  exit 1
  fi
 fi
+trace "target" "id=${TARGET_ID:0:8}"
 
 # 3. Wait for the page to mount its composer. A still-loading page has no
 # composer and the adapter reports that as "composer not visible".
+#
+# Note: the submit button is NOT a usable readiness signal. On claude the send
+# button stays visibility:hidden until text is typed, so requiring it here
+# would always time out. The composer alone is the signal.
 for _ in $(seq 1 24); do
  READY="$(node "$TARGET_SH" ready "$TARGET_ID" 2>/dev/null || echo no)"
  [ "$READY" = "yes" ] && break
  sleep 0.5
 done
+trace "composer" "ready=$READY"
 
 # 4. Route OpenCLI through CDP and run the adapter's own ask command.
 export OPENCLI_CDP_ENDPOINT="$ENDPOINT"
@@ -231,6 +337,7 @@ LAST_RC=0
 for attempt in $(seq 1 "$ATTEMPTS"); do
  if [ "$attempt" -gt 1 ]; then
  log "retrying ($attempt/$ATTEMPTS) after a transient failure"
+ trace "retry" "attempt=$attempt"
         # Re-prime with a brand-new tab. A reload keeps the aged state that
         # just failed (old answers in the thread, a dead submit button), while
         # a new tab gives a clean composer and a live submit button.
@@ -255,17 +362,27 @@ except Exception:
  done
  fi
  LAST_ERR=""
+ trace "ask-start" "attempt=$attempt"
  LAST_OUT="$(opencli "$SITE" ask "$PROMPT" "$@" 2>/tmp/.advisor-ask-err.$$)"
  LAST_RC=$?
+ trace "ask-done" "attempt=$attempt rc=$LAST_RC"
  LAST_ERR="$(cat /tmp/.advisor-ask-err.$$ 2>/dev/null || true)"
  rm -f /tmp/.advisor-ask-err.$$
  if [ "$LAST_RC" -eq 0 ] && printf '%s' "$LAST_OUT" | grep -q '"ok":true'; then
+ trace "ok" "attempt=$attempt"
  printf '%s\n' "$LAST_OUT"
  exit 0
  fi
  # Say WHY before retrying. The retry used to be silent, so a 6-minute run
  # left no trace of whether attempt 1 timed out, lost its composer, or hit an
  # auth probe - and the answer was unguessable after the fact.
+ classify_failure "$TARGET_ID" "$LAST_OUT $LAST_ERR"
+ # A quota block is not transient. Retrying into it just burns another 10
+ # minutes, so record a cooldown and stop.
+ if printf '%s' "$QUOTA_REASON" | grep -q "quota-exhausted"; then
+ mark_quota_cooldown "$SITE"
+ exit 1
+ fi
  if [ "$attempt" -lt "$ATTEMPTS" ]; then
  REASON="$(printf '%s %s' "$LAST_OUT" "$LAST_ERR" | tr '\n' ' ' | head -c 300)"
  log "attempt $attempt failed (rc=$LAST_RC): ${REASON:-<no output>}"

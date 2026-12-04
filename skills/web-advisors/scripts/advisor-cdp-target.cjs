@@ -5,6 +5,12 @@
 // node advisor-cdp-target.cjs ready <targetId>  -> prints "yes" when the page has a composer
 // node advisor-cdp-target.cjs reload <targetId> -> reloads the page
 // node advisor-cdp-target.cjs fresh <targetId> <url> -> navigates the page to a clean URL
+// node advisor-cdp-target.cjs diagnose <targetId> -> prints a one-line JSON snapshot of the page
+//
+// "diagnose" is the failure classifier's input: it reports what the page
+// looked like at the moment an ask gave up, so a failure can be told apart
+// (composer missing vs submit missing vs login wall vs modal) without
+// guessing from the adapter's error string.
 //
 // "pick" keeps exactly one page target per host: it closes the duplicates
 // (OPENCLI_CDP_TARGET is a substring match over title+url, so two live tabs
@@ -112,8 +118,26 @@ async function ready(targetId) {
  const r = el.getBoundingClientRect();
  return r.width > 1 && r.height > 1;
     };
+ // The submit button is checked for PRESENCE, not visibility. Claude keeps its
+ // send button at visibility:hidden until text is typed, so a visibility
+ // check can never pass and every claude ask burned the full readiness wait.
+ // A hidden-but-laid-out button is still a usable signal that the page has
+ // finished mounting its composer.
+ const hasLayout = (el) => {
+ if (!el || !(el instanceof HTMLElement)) return false;
+ const r = el.getBoundingClientRect();
+ return r.width > 1 && r.height > 1;
+    };
  const hasComposer = S.some((s) => Array.from(document.querySelectorAll(s)).some(isVisible));
- const hasSubmit = B.some((s) => Array.from(document.querySelectorAll(s)).some(isVisible));
+ // The submit button is only a signal on sites that HAVE one. Claude keeps its
+ // send button at visibility:hidden until text is typed, and chatgpt has no
+ // send button in the DOM at all (the adapter submits with Enter) - so
+ // requiring a visible submit button made every claude ask burn the full
+ // readiness wait and never pass. What matters is: if the site renders a
+ // submit button, wait for it to have a layout box; if it renders none, do
+ // not block on it.
+ const submitEls = B.flatMap((s) => Array.from(document.querySelectorAll(s)));
+ const hasSubmit = submitEls.length === 0 || submitEls.some(hasLayout);
  return hasComposer && hasSubmit;
   })()`;
  return new Promise((resolve) => {
@@ -176,6 +200,74 @@ async function fresh(targetId, url) {
   });
 }
 
+async function diagnose(targetId) {
+ const { WebSocket } = loadWs();
+ const targets = await getJson('/json');
+ const t = targets.find((x) => x.id === targetId);
+ if (!t || !t.webSocketDebuggerUrl) return { error: 'target-not-found', targetId };
+ const expression = `(() => {
+ const S = ${JSON.stringify(COMPOSER_SELECTORS)};
+ const B = ${JSON.stringify(SUBMIT_SELECTORS)};
+ const isVisible = (el) => {
+ if (!el || !(el instanceof HTMLElement)) return false;
+ const cs = getComputedStyle(el);
+ if (cs.display === 'none' || cs.visibility === 'hidden' || cs.opacity === '0') return false;
+ const r = el.getBoundingClientRect();
+ return r.width > 1 && r.height > 1;
+    };
+ const found = (list) => list.filter((s) => Array.from(document.querySelectorAll(s)).some(isVisible));
+ const composerHits = found(S);
+ const submitHits = found(B);
+ const modalEls = Array.from(document.querySelectorAll('dialog[open], [role="dialog"], [class*="modal" i], [class*="overlay" i]')).filter(isVisible);
+ const modal = modalEls.length;
+ const modalText = modalEls.slice(0, 2).map((el) => (el.innerText || '').replace(/\\s+/g, ' ').trim().slice(0, 160));
+ const loginWall = Array.from(document.querySelectorAll('input[type="password"], [class*="login" i], [class*="signin" i]'))
+   .filter(isVisible).length;
+ return {
+   url: location.href,
+   title: document.title,
+   ready: document.readyState,
+   composer: composerHits.length > 0,
+   composerSelectors: composerHits,
+   submit: submitHits.length > 0,
+   submitSelectors: submitHits,
+   modal,
+   modalText,
+   loginWall,
+   bodyTextLen: (document.body ? document.body.innerText : '').length,
+    };
+  })()`;
+ const value = await evaluate(targetId, expression, 5000);
+ return value === null ? { error: 'evaluate-failed', targetId } : value;
+}
+
+// Run an expression in the page and return its value.
+function evaluate(targetId, expression, timeoutMs) {
+ return new Promise((resolve) => {
+ const { WebSocket } = loadWs();
+ getJson('/json').then((targets) => {
+ const t = targets.find((x) => x.id === targetId);
+ if (!t || !t.webSocketDebuggerUrl) return resolve(null);
+ const ws = new WebSocket(t.webSocketDebuggerUrl);
+ const done = (v) => { try { ws.close(); } catch {} resolve(v); };
+ const timer = setTimeout(() => done(null), timeoutMs || 5000);
+ ws.on('open', () => ws.send(JSON.stringify({
+ id: 1, method: 'Runtime.evaluate',
+ params: { expression, returnByValue: true },
+    })));
+ ws.on('message', (m) => {
+ let r; try { r = JSON.parse(m); } catch { return; }
+ if (r.id === 1) {
+ clearTimeout(timer);
+ const res = r.result && r.result.result;
+ done(res && 'value' in res ? res.value : null);
+      }
+    });
+ ws.on('error', () => { clearTimeout(timer); done(null); });
+   }).catch(() => resolve(null));
+ });
+}
+
 (async () => {
  const [cmd, arg, arg2] = process.argv.slice(2);
  if (cmd === 'pick') {
@@ -188,8 +280,10 @@ async function fresh(targetId, url) {
  console.log((await fresh(arg, arg2)) ? 'yes' : 'no');
   } else if (cmd === 'close') {
  console.log((await close(arg)) ? 'yes' : 'no');
-  } else {
- console.error('usage: advisor-cdp-target.cjs {pick <host>|ready <targetId>|reload <targetId>|fresh <targetId> <url>|close <targetId>}');
+  } else if (cmd === 'diagnose') {
+ console.log(JSON.stringify(await diagnose(arg)));
+ } else {
+ console.error('usage: advisor-cdp-target.cjs {pick <host>|ready <targetId>|reload <targetId>|fresh <targetId> <url>|close <targetId>|diagnose <targetId>}');
  process.exit(2);
   }
 })().catch((e) => { console.error(String((e && e.message) || e)); process.exit(1); });
