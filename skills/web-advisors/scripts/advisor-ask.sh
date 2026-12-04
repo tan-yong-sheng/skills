@@ -254,8 +254,11 @@ except Exception:
  sleep 0.5
  done
  fi
- LAST_OUT="$(opencli "$SITE" ask "$PROMPT" "$@" 2>&1)"
+ LAST_ERR=""
+ LAST_OUT="$(opencli "$SITE" ask "$PROMPT" "$@" 2>/tmp/.advisor-ask-err.$$)"
  LAST_RC=$?
+ LAST_ERR="$(cat /tmp/.advisor-ask-err.$$ 2>/dev/null || true)"
+ rm -f /tmp/.advisor-ask-err.$$
  if [ "$LAST_RC" -eq 0 ] && printf '%s' "$LAST_OUT" | grep -q '"ok":true'; then
  printf '%s\n' "$LAST_OUT"
  exit 0
@@ -264,10 +267,14 @@ except Exception:
  # left no trace of whether attempt 1 timed out, lost its composer, or hit an
  # auth probe - and the answer was unguessable after the fact.
  if [ "$attempt" -lt "$ATTEMPTS" ]; then
- REASON="$(printf '%s' "$LAST_OUT" | tr '\n' ' ' | head -c 300)"
+ REASON="$(printf '%s %s' "$LAST_OUT" "$LAST_ERR" | tr '\n' ' ' | head -c 300)"
  log "attempt $attempt failed (rc=$LAST_RC): ${REASON:-<no output>}"
  fi
 done
 
+# stdout only. Adapters write diagnostics to stderr, and merging the two
+# (the old 2>&1) put a "[perplexity] closeTab..." line in front of the JSON,
+# which breaks any caller that parses the output as JSON.
 printf '%s\n' "$LAST_OUT"
+[ -n "$LAST_ERR" ] && printf '%s\n' "$LAST_ERR" >&2
 exit "$LAST_RC"
