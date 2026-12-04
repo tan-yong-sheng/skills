@@ -120,6 +120,7 @@ A JSON `ok:true` with an empty or stale `response` is a known failure mode (see 
 
 - `scripts/advisor-ask.sh <site> "<prompt>" [flags] [--mode background|visible|auto] [--contract]` - the advisor entry point (CDP, invisible by default).
 - `scripts/advisor-contract.py {build|parse|parse-file}` - the structured answer contract (prompt template and parser).
+- `scripts/advisor-trace.sh` - lifecycle trace, quota cooldown, and failure classification (sourced by advisor-ask.sh).
 - `scripts/advisor-doctor.sh [--json] [site ...]` - login/health probe for every roster site.
 - `scripts/advisor-browser.sh {start|login|stop|restart|status|ensure|ensure-visible}` - manage the CDP browser.
 - `scripts/advisor-cdp-target.cjs` - CDP target helper (`pick`, `ready`, `reload`, `fresh`, `close`, `diagnose`).
