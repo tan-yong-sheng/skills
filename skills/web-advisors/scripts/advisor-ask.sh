@@ -243,10 +243,11 @@ esac
 # site -> (host used to find the CDP target, substring OpenCLI matches on,
 # URL opened when no target exists yet)
 case "$SITE" in
- claude) HOST="claude.ai"; TARGET_SUB="claude.ai"; TARGET_URL="https://claude.ai/new" ;;
- gemini) HOST="gemini.google.com"; TARGET_SUB="gemini.google.com"; TARGET_URL="https://gemini.google.com/app" ;;
- chatgpt) HOST="chatgpt.com"; TARGET_SUB="chatgpt.com"; TARGET_URL="https://chatgpt.com/" ;;
- perplexity) HOST="perplexity.ai"; TARGET_SUB="perplexity.ai"; TARGET_URL="https://www.perplexity.ai/" ;;
+ claude) HOST="claude.ai"; TARGET_SUB="claude.ai"; TARGET_URL="https://claude.ai/new"; NEWCHAT="--new"; NEED_FRONT=1 ;;
+ gemini) HOST="gemini.google.com"; TARGET_SUB="gemini.google.com"; TARGET_URL="https://gemini.google.com/app"; NEWCHAT="--new" ;;
+ chatgpt) HOST="chatgpt.com"; TARGET_SUB="chatgpt.com"; TARGET_URL="https://chatgpt.com/"; NEWCHAT="--new" ;;
+    # perplexity has no --new flag; it starts a new thread per search already.
+ perplexity) HOST="perplexity.ai"; TARGET_SUB="perplexity.ai"; TARGET_URL="https://www.perplexity.ai/"; NEWCHAT="" ;;
     *)
  echo "unknown advisor site: $SITE" >&2
  echo "supported: claude gemini chatgpt perplexity" >&2
@@ -357,17 +358,29 @@ for attempt in $(seq 1 "$ATTEMPTS"); do
  if [ "$attempt" -gt 1 ]; then
  log "retrying ($attempt/$ATTEMPTS) after a transient failure"
  trace "retry" "attempt=$attempt"
-        # Re-prime with a fresh page. A reload keeps the aged state that just
-        # failed (old answers in the thread, a dead submit button), while a
-        # fresh page gives a clean composer and a live submit button.
+        # Re-prime the page.
         #
-        # Navigate the EXISTING target in place first. Opening a new tab
-        # races: the tab can still be mid-navigation when the adapter
-        # attaches, and then it reads chrome-error://chromewebdata/ and
-        # reports AUTH_REQUIRED for a site that is logged in fine. Navigating
-        # in place keeps one known-good target for the site.
- if [ -n "$TARGET_ID" ] && node "$TARGET_SH" fresh "$TARGET_ID" "$TARGET_URL" >/dev/null 2>&1; then
+        # A full RELOAD, not a navigation. Claude's SPA can wedge: the tab
+        # keeps a live composer and a working send button, the turn title
+        # updates, the status announcer says "Claude finished the response",
+        # and yet the turn never renders into the DOM. The adapter then
+        # times out with EMPTY_RESULT. Page.navigate to /new does NOT clear
+        # that state (a retry with it failed on the same tab); Page.reload
+        # does, because it re-runs the document and the app re-fetches the
+        # thread. Verified on claude.ai: reload on the same target turned a
+        # 5-minute EMPTY_RESULT into a correct answer immediately.
+        #
+        # Navigating the EXISTING target in place also avoids a race that
+        # opening a new tab has: the tab can still be mid-navigation when the
+        # adapter attaches, and then it reads chrome-error://chromewebdata/
+        # and reports AUTH_REQUIRED for a site that is logged in fine.
+        if [ -n "$TARGET_ID" ] && node "$TARGET_SH" reload "$TARGET_ID" >/dev/null 2>&1; then
  log "reloaded $SITE target to a fresh page"
+        # The reload returns when the document is committed, but the app
+        # paints the thread over the next seconds. Attaching before that
+        # reads a nearly empty page and reports "no visible composer" for a
+        # site that is logged in fine, so wait for the page to stop changing.
+ node "$TARGET_SH" settle "$TARGET_ID" 20000 >/dev/null 2>&1 || true
  else
         # The target was lost or unusable. Open a replacement tab.
  node "$TARGET_SH" close "$TARGET_ID" >/dev/null 2>&1 || true
@@ -393,6 +406,22 @@ except Exception:
  fi
  LAST_ERR=""
  trace "ask-start" "attempt=$attempt"
+ # Each ask gets its own conversation. Reusing the current one made a long
+ # advisor thread fill up ("Context window full" on chatgpt, which then
+ # refuses to send at all) and left stale composer text behind, so the
+ # next ask failed for a reason that had nothing to do with the question.
+ # A caller that passes its own --new is left alone.
+ if [ -n "$NEWCHAT" ] && ! printf '%s\n' "$@" | grep -qx -- "--new"; then
+ set -- "$@" "$NEWCHAT"
+ fi
+ # Claude only paints a streaming reply when its tab is the front tab of the
+ # automation browser. In a background tab the server completes the turn and
+ # the status announcer even says "Claude finished the response", but the
+ # assistant message is never rendered, so the ask times out with an empty
+ # result. Raising the tab costs nothing and turns a 2m16s timeout into ~10s.
+ if [ "${NEED_FRONT:-0}" = "1" ] && [ -n "$TARGET_ID" ]; then
+ node "$TARGET_SH" front "$TARGET_ID" >/dev/null 2>&1 || true
+ fi
  LAST_OUT="$(opencli "$SITE" ask "$PROMPT" "$@" 2>/tmp/.advisor-ask-err.$$)"
  LAST_RC=$?
  trace "ask-done" "attempt=$attempt rc=$LAST_RC"

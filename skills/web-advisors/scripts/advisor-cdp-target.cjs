@@ -5,6 +5,7 @@
 // node advisor-cdp-target.cjs ready <targetId>  -> prints "yes" when the page has a composer
 // node advisor-cdp-target.cjs reload <targetId> -> reloads the page
 // node advisor-cdp-target.cjs fresh <targetId> <url> -> navigates the page to a clean URL
+// node advisor-cdp-target.cjs settle <targetId> [ms] -> waits until the page stops changing
 // node advisor-cdp-target.cjs diagnose <targetId> -> prints a one-line JSON snapshot of the page
 //
 // "diagnose" is the failure classifier's input: it reports what the page
@@ -20,7 +21,11 @@
 const http = require('http');
 const path = require('path');
 
-const ENDPOINT = process.env.OPENCLI_CDP_ENDPOINT || 'http://127.0.0.1:9333';
+// OPENCLI_CDP_PORT is the friendlier knob (matches advisor-ask.sh); fall back
+// to an explicit endpoint, then the historical default.
+const PORT = process.env.OPENCLI_CDP_PORT || '9333';
+const ENDPOINT = process.env.OPENCLI_CDP_ENDPOINT
+  || `http://127.0.0.1:${PORT}`;
 
 // Resolve ws from wherever opencli keeps it, without assuming a global install.
 function loadWs() {
@@ -181,14 +186,52 @@ async function reload(targetId) {
  return new Promise((resolve) => {
  const ws = new WebSocket(t.webSocketDebuggerUrl);
  const done = (v) => { try { ws.close(); } catch {} resolve(v); };
- const timer = setTimeout(() => done(false), 5000);
- ws.on('open', () => ws.send(JSON.stringify({ id: 1, method: 'Page.reload', params: { ignoreCache: false } })));
+ const timer = setTimeout(() => done(false), 8000);
+ ws.on('open', () => ws.send(JSON.stringify({ id: 1, method: 'Page.enable', params: {} })));
  ws.on('message', (m) => {
  let r; try { r = JSON.parse(m); } catch { return; }
- if (r.id === 1) { clearTimeout(timer); done(true); }
+ if (r.id === 1 && !r.error) {
+   ws.send(JSON.stringify({ id: 2, method: 'Page.reload', params: { ignoreCache: false } }));
+ } else if (r.id === 2) {
+   if (r.error) { clearTimeout(timer); done(false); return; }
+   // Page.reload resolves when the reload is issued, not when the document
+   // has loaded and hydrated. Wait before reporting success so the caller
+   // does not race the app's first render.
+   setTimeout(() => { clearTimeout(timer); done(true); }, 2500);
+ }
     });
  ws.on('error', () => { clearTimeout(timer); done(false); });
   });
+}
+
+// Bring a tab to the front. Claude's SPA does not paint a streaming response
+// while its tab is a background tab: the server finishes the turn, the status
+// announcer says "Claude finished the response", but no assistant message is
+// ever rendered into the DOM. The ask then times out with EMPTY_RESULT even
+// though the answer exists. Raising the tab fixes it (verified: 2m16s -> 9.7s).
+// This only affects the automation browser's tab selection, not the user's
+// desktop: the browser itself runs headless-on-Xvfb.
+async function front(targetId) {
+ const { WebSocket } = loadWs();
+ const targets = await getJson('/json');
+ const t = targets.find((x) => x.id === targetId);
+ if (!t || !t.webSocketDebuggerUrl) return false;
+ return new Promise((resolve) => {
+ const ws = new WebSocket(t.webSocketDebuggerUrl);
+ const done = (v) => { try { ws.close(); } catch {} resolve(v); };
+ const timer = setTimeout(() => done(false), 5000);
+ ws.on('open', () => ws.send(JSON.stringify({ id: 1, method: 'Page.enable', params: {} })));
+ ws.on('message', (m) => {
+ let r; try { r = JSON.parse(m); } catch { return; }
+ if (r.id === 1 && !r.error) {
+ ws.send(JSON.stringify({ id: 2, method: 'Page.bringToFront', params: {} }));
+ } else if (r.id === 2) {
+ clearTimeout(timer);
+ done(!r.error);
+ }
+ });
+ ws.on('error', () => { clearTimeout(timer); done(false); });
+ });
 }
 
 async function close(targetId) {
@@ -272,6 +315,41 @@ async function diagnose(targetId) {
  return value === null ? { error: 'evaluate-failed', targetId } : value;
 }
 
+// Wait until the page has stopped changing, i.e. the SPA finished hydrating.
+//
+// A reload returns as soon as the document is committed; the app then
+// fetches and paints the thread over the next seconds. Attaching an
+// adapter to that window reads a nearly empty page and reports
+// "requires a logged-in session with a visible composer" for a site that
+// is logged in fine.
+//
+// "Stopped changing" is measured on the body's text length: the composer
+// appears early, but the thread text arrives later, and the body length
+// only holds still once the app is done painting.
+async function settle(targetId, timeoutMs) {
+ const deadline = Date.now() + (timeoutMs || 20000);
+ let last = -1;
+ let stable = 0;
+ while (Date.now() < deadline) {
+ const len = await evaluate(
+ targetId,
+ 'document.body ? (document.body.innerText || "").length : 0',
+ 3000,
+ );
+ if (typeof len !== 'number') {
+ stable = 0;
+ } else if (len === last && len > 200) {
+ stable += 1;
+ if (stable >= 3) return true;
+ } else {
+ stable = 0;
+ }
+ last = len;
+ await new Promise((r) => setTimeout(r, 700));
+ }
+ return false;
+}
+
 // Run an expression in the page and return its value.
 function evaluate(targetId, expression, timeoutMs) {
  return new Promise((resolve) => {
@@ -307,14 +385,18 @@ function evaluate(targetId, expression, timeoutMs) {
  console.log((await ready(arg)) ? 'yes' : 'no');
   } else if (cmd === 'reload') {
  console.log((await reload(arg)) ? 'yes' : 'no');
+ } else if (cmd === 'front') {
+ console.log((await front(arg)) ? 'yes' : 'no');
   } else if (cmd === 'fresh') {
  console.log((await fresh(arg, arg2)) ? 'yes' : 'no');
+  } else if (cmd === 'settle') {
+ console.log((await settle(arg, Number(arg2) || 20000)) ? 'yes' : 'no');
   } else if (cmd === 'close') {
  console.log((await close(arg)) ? 'yes' : 'no');
   } else if (cmd === 'diagnose') {
  console.log(JSON.stringify(await diagnose(arg)));
  } else {
- console.error('usage: advisor-cdp-target.cjs {pick <host>|ready <targetId>|reload <targetId>|fresh <targetId> <url>|close <targetId>|diagnose <targetId>}');
+ console.error('usage: advisor-cdp-target.cjs {pick <host>|ready <targetId>|reload <targetId>|front <targetId>|fresh <targetId> <url>|settle <targetId> [timeoutMs]|close <targetId>|diagnose <targetId>}');
  process.exit(2);
   }
 })().catch((e) => { console.error(String((e && e.message) || e)); process.exit(1); });
