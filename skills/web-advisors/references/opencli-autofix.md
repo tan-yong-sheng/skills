@@ -9,7 +9,7 @@ the site.
 | Error | What it means | What to do |
 |-------|---------------|------------|
 | `AUTH_REQUIRED` | Not logged in on the site | Ask the user to log in. **Never** automate a login or a captcha. |
-| `BROWSER_CONNECT` | No browser connected | Start the advisor browser (`scripts/advisor-browser.sh start`). |
+| `BROWSER_CONNECT` | No browser connected | Start the advisor browser (`~/.opencli/scripts/advisor/advisor-browser.sh ensure`). |
 | `QUOTA_EXHAUSTED` | The account hit a free-tier limit | Wait for it to reset, or use a different advisor. Not a bug. |
 | CAPTCHA / rate limit | The site is challenging you | Stop. Not an adapter bug. |
 | `ARGUMENT` / `CONFIG` | Bad flags or config | Fix the invocation, not the code. |
@@ -23,7 +23,7 @@ result was empty. This is usually the browser layer, not the model.
 
 Check, in this order:
 
-1. `node scripts/advisor-cdp-target.cjs diagnose <targetId>` - is the
+1. `node ~/.opencli/scripts/advisor/advisor-cdp-target.cjs diagnose <targetId>` - is the
    composer there? the submit button? is a modal blocking? how long is the
    body text?
 2. If the ask returned an empty result, read

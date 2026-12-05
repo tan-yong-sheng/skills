@@ -10,8 +10,10 @@
 # Treat "yes" as "worth trying", then confirm with a cheap `ask` before relying
 # on it. See references/support-matrix.md for the last live-tested `ask` result.
 #
-# The probes run over the CDP browser layer (scripts/advisor-browser.sh), so
-# they never create a window on the user's desktop.
+# The probes run over the shared CDP browser layer in ~/.opencli, so they
+# never create a window on the user's desktop. That layer is transport, not
+# skill: it lives outside this directory and is found via ADVISOR_TRANSPORT_DIR
+# or the default ~/.opencli/scripts/advisor.
 #
 # Usage: advisor-doctor.sh [--json] [site ...]
 
@@ -20,8 +22,10 @@ set -uo pipefail
 export PATH="$HOME/.nvm/versions/node/v24.18.1/bin:$PATH"
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-BROWSER_SH="$HERE/advisor-browser.sh"
-TARGET_SH="$HERE/advisor-cdp-target.cjs"
+TRANSPORT="${ADVISOR_TRANSPORT_DIR:-$HOME/.opencli/scripts/advisor}"
+BROWSER_SH="$TRANSPORT/advisor-browser.sh"
+TARGET_SH="$TRANSPORT/advisor-cdp-target.cjs"
+PROFILE_SH="$TRANSPORT/advisor-profile.sh"
 
 SITES="chatgpt gemini perplexity claude"
 JSON=0
@@ -31,7 +35,13 @@ for a in "$@"; do
 done
 if [ ${#ARGS[@]} -gt 0 ]; then SITES="${ARGS[*]}"; fi
 
-PORT="${OPENCLI_CDP_PORT:-9333}"
+# Resolve the profile (registry default unless overridden) so the port and
+# profile dir match whatever the ask path would use.
+if [ -f "$PROFILE_SH" ]; then
+ . "$PROFILE_SH" 2>/dev/null || true
+ advisor_profile_resolve "${ADVISOR_PROFILE:-}" 2>/dev/null || true
+fi
+PORT="${OPENCLI_CDP_PORT:-9336}"
 ENDPOINT="http://127.0.0.1:${PORT}"
 
 # host and CDP target substring per site
@@ -59,7 +69,7 @@ if ! "$BROWSER_SH" ensure 2>/dev/null; then
  if [ "$JSON" = 1 ]; then
  printf '{"ok":false,"error":"advisor browser unavailable"}\n'
  else
- printf 'advisor browser unavailable (run scripts/advisor-browser.sh start)\n' >&2
+ printf 'advisor browser unavailable (run ~/.opencli/scripts/advisor/advisor-browser.sh start)\n' >&2
  fi
  exit 1
 fi

@@ -21,24 +21,25 @@ creates a real window that steals focus.
 | `--mode background` | Default. Invisible Chrome on Xvfb; the user's desktop is untouched. |
 | `--mode visible` | Chrome on the user's real display, so the user can watch the advisor work. Opt-in only: it takes over the screen. |
 | `--mode auto` | Prefer background; fall back to visible only if background cannot start. |
-| `--profile <name>` | Which advisor account to use. Resolved by `scripts/advisor-profile.sh`; see below. |
+| `--profile <name>` | Which advisor account to use. Resolved by the transport's `advisor-profile.sh`; see below. |
 
 `--mode` and `--profile` are stripped before `opencli` sees them, so neither collides with an adapter flag.
 
 ### Profiles (multiple accounts per site)
 
 `--profile <name>` selects a Chrome profile dir plus CDP port from
-`~/.opencli/cdp-profiles.json`. Manage them with `scripts/advisor-profile.sh`
+`~/.opencli/cdp-profiles.json`. Manage them with the transport's
+`~/.opencli/scripts/advisor/advisor-profile.sh`
 (`list`, `add <name> --port <n> [--dir <path>]`, `remove`, `use`, `env`).
 
 Resolution order: `--profile` > already-exported `OPENCLI_CDP_PORT` /
 `OPENCLI_CDP_PROFILE` > the registry's default entry > built-in defaults
-(port 9333, `~/.opencli/cdp-profile`). An unknown `--profile` name is an
+(port 9336, `~/.opencli/browser-profiles/primary`). An unknown `--profile` name is an
 error, not a silent fall back to the wrong account.
 
 ```bash
-scripts/advisor-browser.sh --profile work login      # one-time login for that account
-scripts/advisor-ask.sh --profile work claude "..."   # ask as that account
+~/.opencli/scripts/advisor/advisor-browser.sh --profile work login  # one-time login for that account
+scripts/advisor-ask.sh --profile work claude "..."                     # ask as that account
 ```
 
 Profiles are independent: separate login state, separate quota cooldowns, and
@@ -58,7 +59,7 @@ switching modes stops the other. Different profiles are independent and may run 
 instance writes a marker file while it runs, and `advisor-ask.sh --mode background` refuses to drive a visible
 window - it will not yank a window the user is using.
 
-Manage the browser directly with `scripts/advisor-browser.sh [--profile <name>] {start|login|stop|restart|status|ensure|ensure-visible}`.
+Manage the browser directly with `~/.opencli/scripts/advisor/advisor-browser.sh [--profile <name>] {start|login|stop|restart|status|ensure|ensure-visible}`. That script, the CDP target helper and the trace/quota helpers are transport (`~/.opencli/scripts/advisor/`), not part of this skill.
 
 ## Asking several advisors at once
 

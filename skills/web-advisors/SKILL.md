@@ -21,8 +21,9 @@ read the code, write the brief, send it, judge the answer.
 Use this when a fresh perspective would change a decision - architecture review, trade-off sanity checks, API
 design critique - not for routine implementation questions you can answer yourself.
 
-**One-time setup per machine:** `scripts/advisor-browser.sh login` opens a visible Chrome window so the user can log
-into each advisor site once. Every later run is invisible. If a run returns `AUTH_REQUIRED` or a
+**One-time setup per machine:** the shared transport's `advisor-browser.sh login` opens a visible Chrome window so
+the user can log into each advisor site once. It lives outside this skill, at `~/.opencli/scripts/advisor/` (override
+with `ADVISOR_TRANSPORT_DIR`). Every later run is invisible. If a run returns `AUTH_REQUIRED` or a
 composer-not-visible error, the login expired - ask the user to re-run `login`.
 
 **Not in the roster:** `grok` (free-tier quota), `qwen` (strict rate limits), `zai` (free tier at capacity),
@@ -54,10 +55,10 @@ Good: a 150-word brief with the auth flow, the threat model, the two candidate d
 
 1. Run `scripts/advisor-doctor.sh` to see which sites are logged in. Pick one that is available; prefer the site
  the user named.
-2. Send the prompt with `scripts/advisor-ask.sh <site> "<prompt>"`. Add `--new` to start a fresh ChatGPT
- conversation, or `--timeout <seconds>` for slow answers.
+2. Send the prompt with `scripts/advisor-ask.sh <site> "<prompt>"`. Add `--new` to start a fresh conversation
+ (ChatGPT, Claude, Gemini), or `--timeout <seconds>` for slow answers.
 3. If the run fails with `AUTH_REQUIRED` or a composer-not-visible error, re-run `scripts/advisor-doctor.sh` and
- tell the user which site needs a fresh login (`scripts/advisor-browser.sh login`).
+ tell the user which site needs a fresh login (`~/.opencli/scripts/advisor/advisor-browser.sh login`).
 
 ### Background vs foreground
 
@@ -95,14 +96,14 @@ Mode reference:
 
 ### Multiple accounts (profiles)
 
-A site can have more than one login. A **profile** is a Chrome profile dir plus a CDP port, and
-`scripts/advisor-profile.sh` maps names to them:
+A site can have more than one login. A **profile** is a Chrome profile dir plus a CDP port, and the transport's
+`advisor-profile.sh` maps names to them (default root `~/.opencli/browser-profiles/`):
 
 ```bash
-scripts/advisor-profile.sh list                       # what exists, which is default
-scripts/advisor-profile.sh add work --port 9337       # new profile (dir defaults to ~/.opencli/cdp-profile-work)
-scripts/advisor-browser.sh --profile work login       # one-time login for that account
-scripts/advisor-ask.sh --profile work claude "..."    # ask using that account
+~/.opencli/scripts/advisor/advisor-profile.sh list                    # what exists, which is default
+~/.opencli/scripts/advisor/advisor-profile.sh add work --port 9337    # new profile
+~/.opencli/scripts/advisor/advisor-browser.sh --profile work login    # one-time login for that account
+scripts/advisor-ask.sh --profile work claude "..."                    # ask using that account
 ```
 
 With no `--profile`, the registry default is used; `OPENCLI_CDP_PORT` /
@@ -160,18 +161,30 @@ choices. Do not pick an advisor by that table.
 - `references/opencli-adapter-author.md` - how to extend or fix an adapter.
 - `references/opencli-autofix.md` - what to do when an advisor ask fails: hard stops, the diagnostic loop, and where to read deeper.
 
+## What lives where
+
+This skill holds only what is specific to asking web advisors: the site table
+(which host, which URL, which flags each site needs), the answer contract, the
+doctor probe, and the eval harness.
+
+Everything about *reaching* the web - browser profiles, the invisible Chrome
+lifecycle, CDP target handling, per-site locks, quota cooldown and retry - is
+**transport** and lives in `~/.opencli/scripts/advisor/`, outside this skill, so
+other skills can reuse it. That directory holds `advisor-ask.sh` (site-agnostic:
+you pass `--host`/`--url`/`--front`/`--newchat`), `advisor-browser.sh`,
+`advisor-profile.sh`, `advisor-cdp-target.cjs` and `advisor-trace.sh`. Point
+`ADVISOR_TRANSPORT_DIR` elsewhere to override the location.
+
 ## Scripts
 
-- `scripts/advisor-ask.sh <site> "<prompt>" [flags] [--mode background|visible|auto] [--contract]` - the advisor entry point (CDP, invisible by default).
+- `scripts/advisor-ask.sh <site> "<prompt>" [flags] [--mode background|visible|auto] [--contract] [--profile <name>]` - the advisor entry point (CDP, invisible by default).
 - `scripts/advisor-contract.py {build|parse|parse-file}` - the structured answer contract (prompt template and parser).
-- `scripts/advisor-trace.sh` - lifecycle trace, quota cooldown, and failure classification (sourced by advisor-ask.sh).
 - `scripts/advisor-doctor.sh [--json] [site ...]` - login/health probe for every roster site.
-- `scripts/advisor-browser.sh [--profile <name>] {start|login|stop|restart|status|ensure|ensure-visible}` - manage the CDP browser.
-- `scripts/advisor-profile.sh {list|add|remove|use|env}` - named profiles (account = Chrome profile dir + CDP port).
-- `scripts/advisor-cdp-target.cjs` - CDP target helper (`pick`, `ready`, `reload`, `front`, `settle`, `close`, `diagnose`).
 - `scripts/advisor-eval-run.sh [advisors ...] [--out FILE] [--only IDS] [--limit N]` - run the eval question set.
 - `scripts/advisor-eval-grade.py RESULTS.json [--json]` - score an eval run mechanically.
-- `scripts/ensure-browser.sh` - legacy extension-path browser check (not used by advisor runs).
+
+Transport scripts (`~/.opencli/scripts/advisor/`): `advisor-browser.sh`,
+`advisor-profile.sh`, `advisor-cdp-target.cjs`, `advisor-trace.sh`.
 
 ## Structured answers
 
@@ -249,7 +262,7 @@ one-hour cooldown, and **skips that site** on later calls (exit code 3, instantl
 To force a retry anyway, delete the marker:
 
 ```
-rm -f ~/.opencli/cdp-profile/.advisor-locks/perplexity.quota
+rm -f ~/.opencli/browser-profiles/primary/.advisor-locks/perplexity.quota
 ```
 
 Set `ADVISOR_QUOTA_COOLDOWN` to change the cooldown length in seconds (default 3600).
@@ -258,10 +271,10 @@ Set `ADVISOR_QUOTA_COOLDOWN` to change the cooldown length in seconds (default 3
 
 | Symptom | Cause | Fix |
 |---------|-------|-----|
-| `AUTH_REQUIRED` or "composer not visible" | The login expired, or the page had not mounted yet. | `scripts/advisor-doctor.sh` to see which site; the user re-runs `scripts/advisor-browser.sh login`. |
-| "requires a logged-in &lt;site&gt; session" but the page IS logged in | The adapter's auth probe raced the page's session restore. | The wrapper already retries once with a fresh tab. If it persists, run `scripts/advisor-browser.sh stop` and retry. |
+| `AUTH_REQUIRED` or "composer not visible" | The login expired, or the page had not mounted yet. | `scripts/advisor-doctor.sh` to see which site; the user re-runs `~/.opencli/scripts/advisor/advisor-browser.sh login`. |
+| "requires a logged-in &lt;site&gt; session" but the page IS logged in | The adapter's auth probe raced the page's session restore. | The wrapper already retries once with a fresh tab. If it persists, run `~/.opencli/scripts/advisor/advisor-browser.sh stop` and retry. |
 | "Could not submit prompt (last: ... no-button)" on Perplexity | Perplexity's free search quota is exhausted; a modal swallows the click. | The wrapper detects this and sets a quota cooldown, so later calls skip Perplexity instantly (exit 3). Use another advisor, or wait for the reset. |
-| `perplexity is in a quota cooldown` | A previous run hit the free search limit. | Wait for the reset, or `rm -f ~/.opencli/cdp-profile/.advisor-locks/perplexity.quota` to force a retry. |
+| `perplexity is in a quota cooldown` | A previous run hit the free search limit. | Wait for the reset, or `rm -f ~/.opencli/browser-profiles/primary/.advisor-locks/perplexity.quota` to force a retry. |
 | `unknown advisor site` | The site is not in the roster. | Only `claude gemini chatgpt perplexity`. |
-| A window appeared on the desktop | A visible browser instance is running. | `scripts/advisor-browser.sh stop`. Background runs never create a window. |
+| A window appeared on the desktop | A visible browser instance is running. | `~/.opencli/scripts/advisor/advisor-browser.sh stop`. Background runs never create a window. |
 | `another advisor-ask for '<site>' is still running` | A second ask for the same site waited on the per-site lock past `ADVISOR_ASK_LOCK_TIMEOUT`. | Expected if you launched two asks for one site - they must serialize. Ask both questions in one prompt, or use a different advisor. |
