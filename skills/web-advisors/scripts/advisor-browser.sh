@@ -47,6 +47,33 @@
 
 set -u
 
+# Named profiles (see advisor-profile.sh) map a name to a Chrome profile dir
+# and a CDP port. --profile is a wrapper-level flag, so pull it out of the
+# argument list before the subcommand dispatch below, then resolve it BEFORE
+# PORT/PROFILE_DIR are derived - every path and pid file hangs off those two.
+HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+PROFILE_SH="$HERE/advisor-profile.sh"
+PROFILE=""
+_args=()
+while [ "$#" -gt 0 ]; do
+ case "$1" in
+ --profile) PROFILE="${2:-}"; shift 2 ;;
+ --profile=*) PROFILE="${1#--profile=}"; shift ;;
+ *) _args+=("$1"); shift ;;
+ esac
+done
+set -- ${_args[@]+"${_args[@]}"}
+unset _args
+
+. "$PROFILE_SH" || {
+ echo "advisor-browser: cannot load $PROFILE_SH" >&2
+ exit 2
+}
+advisor_profile_resolve "$PROFILE" || {
+ echo "advisor-browser: unknown profile '$PROFILE' (see: advisor-profile.sh list)" >&2
+ exit 2
+}
+
 PORT="${OPENCLI_CDP_PORT:-9333}"
 PROFILE_DIR="${OPENCLI_CDP_PROFILE:-$HOME/.opencli/cdp-profile}"
 CHROME="${OPENCLI_CDP_CHROME:-$(command -v google-chrome || command -v chromium || command -v chromium-browser || true)}"
@@ -329,7 +356,7 @@ EOF
  launch headed
         ;;
     *)
- echo "usage: $0 {start|login|stop|restart|status|ensure|ensure-visible}" >&2
+ echo "usage: $0 [--profile <name>] {start|login|stop|restart|status|ensure|ensure-visible}" >&2
  exit 2
         ;;
 esac

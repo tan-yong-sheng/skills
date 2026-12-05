@@ -79,7 +79,7 @@ Different sites run **in parallel** - launch one `advisor-ask.sh` per site (one 
 them. Measured: claude + chatgpt together took 30s wall, versus ~54s run one after the other. Each site owns its own
 browser tab and its own CDP target match, so they do not interfere.
 
-The **same site serializes**. `advisor-ask.sh` takes a per-site lock (`~/.opencli/cdp-profile/.advisor-locks/<site>.lock`)
+The **same site serializes**. `advisor-ask.sh` takes a per-site lock (`<profile>/.advisor-locks/<site>.lock`)
 before it touches the page. Two concurrent asks for one site would otherwise attach to the same tab and both report
 the first prompt's answer - the lock makes the second wait instead. If a same-site ask blocks for
 `ADVISOR_ASK_LOCK_TIMEOUT` seconds (default 900), it fails with a clear message; pick a different advisor or retry.
@@ -92,6 +92,24 @@ Mode reference:
 |------|---------|----------------|------|
 | `background` (default) | Xvfb `:99` | no | every normal advisor run |
 | `visible` | the user's display | yes | the user asked to watch or intervene |
+
+### Multiple accounts (profiles)
+
+A site can have more than one login. A **profile** is a Chrome profile dir plus a CDP port, and
+`scripts/advisor-profile.sh` maps names to them:
+
+```bash
+scripts/advisor-profile.sh list                       # what exists, which is default
+scripts/advisor-profile.sh add work --port 9337       # new profile (dir defaults to ~/.opencli/cdp-profile-work)
+scripts/advisor-browser.sh --profile work login       # one-time login for that account
+scripts/advisor-ask.sh --profile work claude "..."    # ask using that account
+```
+
+With no `--profile`, the registry default is used; `OPENCLI_CDP_PORT` /
+`OPENCLI_CDP_PROFILE` still override it when set. Profiles are fully
+independent - different profiles may ask the same site at the same time, and
+each profile's quota cooldown is its own. Each profile is a whole Chrome
+instance (~300 MB RSS measured), so add one per account you actually use.
 
 ## Reading the answer
 
@@ -148,7 +166,8 @@ choices. Do not pick an advisor by that table.
 - `scripts/advisor-contract.py {build|parse|parse-file}` - the structured answer contract (prompt template and parser).
 - `scripts/advisor-trace.sh` - lifecycle trace, quota cooldown, and failure classification (sourced by advisor-ask.sh).
 - `scripts/advisor-doctor.sh [--json] [site ...]` - login/health probe for every roster site.
-- `scripts/advisor-browser.sh {start|login|stop|restart|status|ensure|ensure-visible}` - manage the CDP browser.
+- `scripts/advisor-browser.sh [--profile <name>] {start|login|stop|restart|status|ensure|ensure-visible}` - manage the CDP browser.
+- `scripts/advisor-profile.sh {list|add|remove|use|env}` - named profiles (account = Chrome profile dir + CDP port).
 - `scripts/advisor-cdp-target.cjs` - CDP target helper (`pick`, `ready`, `reload`, `front`, `settle`, `close`, `diagnose`).
 - `scripts/advisor-eval-run.sh [advisors ...] [--out FILE] [--only IDS] [--limit N]` - run the eval question set.
 - `scripts/advisor-eval-grade.py RESULTS.json [--json]` - score an eval run mechanically.

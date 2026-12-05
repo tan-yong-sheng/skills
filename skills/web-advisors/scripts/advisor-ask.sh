@@ -56,16 +56,18 @@ log() { printf '[advisor-ask] %s\n' "$*" >&2; }
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 BROWSER_SH="$HERE/advisor-browser.sh"
 TARGET_SH="$HERE/advisor-cdp-target.cjs"
+PROFILE_SH="$HERE/advisor-profile.sh"
 
 # Lifecycle trace, quota cooldown, and failure classification live in
 # advisor-trace.sh so this file stays readable and under the size gate.
 . "$HERE/advisor-trace.sh"
 
-PORT="${OPENCLI_CDP_PORT:-9333}"
-ENDPOINT="http://127.0.0.1:$PORT"
+# Named profiles (advisor-profile.sh) map a name to a Chrome profile dir and
+# CDP port. --profile is parsed below; PORT/ENDPOINT are only set after that.
+PROFILE=""
 
 if [ "$#" -lt 2 ]; then
- echo "usage: $0 <site> \"<prompt>\" [opencli ask flags...]" >&2
+ echo "usage: $0 <site> \"<prompt>\" [--profile <name>] [opencli ask flags...]" >&2
  exit 2
 fi
 
@@ -97,6 +99,14 @@ while [ "$#" -gt 0 ]; do
  CONTRACT="${1#--contract=}"
  shift
             ;;
+        --profile)
+ PROFILE="${2:-}"
+ shift 2
+            ;;
+        --profile=*)
+ PROFILE="${1#--profile=}"
+ shift
+            ;;
         -*)
         # An unknown dash flag belongs to opencli, not to the wrapper.
         REST+=("$1")
@@ -116,11 +126,26 @@ while [ "$#" -gt 0 ]; do
 done
 
 if [ -z "$SITE" ] || [ -z "$PROMPT" ]; then
- echo "usage: $0 <site> \"<prompt>\" [opencli ask flags...]" >&2
+ echo "usage: $0 <site> \"<prompt>\" [--profile <name>] [opencli ask flags...]" >&2
  exit 2
 fi
 [ -z "$MODE" ] && MODE="background"
 [ -z "$CONTRACT" ] && CONTRACT=0
+
+# Resolve which advisor browser this ask drives; advisor-profile.sh owns the
+# order (explicit --profile, then env vars, then the registry default).
+. "$PROFILE_SH" || {
+ echo "ERROR: cannot load $PROFILE_SH" >&2
+ exit 2
+}
+advisor_profile_resolve "$PROFILE" || {
+ echo "ERROR: unknown advisor profile '$PROFILE' (see: advisor-profile.sh list)" >&2
+ exit 2
+}
+
+PORT="${OPENCLI_CDP_PORT:-9333}"
+ENDPOINT="http://127.0.0.1:$PORT"
+export OPENCLI_CDP_PORT="$PORT"
 
 # One advisor site, one ask at a time. The CDP bridge bypasses OpenCLI's
 # session lease (it talks straight to the page WebSocket), and `pick` closes

@@ -21,8 +21,30 @@ creates a real window that steals focus.
 | `--mode background` | Default. Invisible Chrome on Xvfb; the user's desktop is untouched. |
 | `--mode visible` | Chrome on the user's real display, so the user can watch the advisor work. Opt-in only: it takes over the screen. |
 | `--mode auto` | Prefer background; fall back to visible only if background cannot start. |
+| `--profile <name>` | Which advisor account to use. Resolved by `scripts/advisor-profile.sh`; see below. |
 
-`--mode` is stripped before `opencli` sees it, so it never collides with an adapter flag.
+`--mode` and `--profile` are stripped before `opencli` sees them, so neither collides with an adapter flag.
+
+### Profiles (multiple accounts per site)
+
+`--profile <name>` selects a Chrome profile dir plus CDP port from
+`~/.opencli/cdp-profiles.json`. Manage them with `scripts/advisor-profile.sh`
+(`list`, `add <name> --port <n> [--dir <path>]`, `remove`, `use`, `env`).
+
+Resolution order: `--profile` > already-exported `OPENCLI_CDP_PORT` /
+`OPENCLI_CDP_PROFILE` > the registry's default entry > built-in defaults
+(port 9333, `~/.opencli/cdp-profile`). An unknown `--profile` name is an
+error, not a silent fall back to the wrong account.
+
+```bash
+scripts/advisor-browser.sh --profile work login      # one-time login for that account
+scripts/advisor-ask.sh --profile work claude "..."   # ask as that account
+```
+
+Profiles are independent: separate login state, separate quota cooldowns, and
+separate per-site locks, so two profiles may ask the same site concurrently.
+Each profile is a full Chrome instance (~300 MB RSS), so do not create one per
+site - one per account.
 
 ### Visibility modes, in one place
 
@@ -31,11 +53,12 @@ creates a real window that steals focus.
 | `background` (default) | Xvfb `:99` | no | every normal advisor run |
 | `visible` | the inherited `DISPLAY` | yes, and can type into the page | the user asked to watch, or wants to intervene mid-run |
 
-Both modes share one Chrome profile (`~/.opencli/cdp-profile`), so only one can run at a time; switching modes
-stops the other. The visible instance writes a marker file while it runs, and `advisor-ask.sh --mode background`
-refuses to drive a visible window - it will not yank a window the user is using.
+Both modes of one profile share its Chrome profile dir, so only one mode can run at a time for that profile;
+switching modes stops the other. Different profiles are independent and may run simultaneously. The visible
+instance writes a marker file while it runs, and `advisor-ask.sh --mode background` refuses to drive a visible
+window - it will not yank a window the user is using.
 
-Manage the browser directly with `scripts/advisor-browser.sh {start|login|stop|restart|status|ensure|ensure-visible}`.
+Manage the browser directly with `scripts/advisor-browser.sh [--profile <name>] {start|login|stop|restart|status|ensure|ensure-visible}`.
 
 ## Asking several advisors at once
 
@@ -50,10 +73,11 @@ wait
 Measured 30s wall for claude + chatgpt together, versus ~54s sequential. Each site owns its own tab and its own
 `OPENCLI_CDP_TARGET` substring match, so they do not collide.
 
-**Never run two asks for the same site in parallel.** The wrapper takes a per-site lock
-(`~/.opencli/cdp-profile/.advisor-locks/<site>.lock`) for the whole run, so the second ask waits and then proceeds.
+**Never run two asks for the same site and profile in parallel.** The wrapper takes a per-site lock
+(`<profile>/.advisor-locks/<site>.lock`) for the whole run, so the second ask waits and then proceeds.
 Without that lock both would attach to the same tab and both would report the first prompt's answer. Two questions
-for one advisor belong in a single prompt.
+for one advisor belong in a single prompt. Different profiles are different browsers, so the same site on two
+profiles does parallelise safely.
 
 `ADVISOR_ASK_LOCK_TIMEOUT` (seconds, default 900) caps the wait; on expiry the run fails with
 `another advisor-ask for '<site>' is still running`.
