@@ -183,6 +183,55 @@ submitted but produced no response within the timeout) and perplexity was
 quota-limited. Two advisors is half the stack. Re-run when all four are
 available before drawing a routing decision.
 
+## Two faults the eval exposed (both now fixed)
+
+The first run failed on claude and perplexity. Neither cause was the
+advisor's fault, and both were invisible from the adapter's own output.
+
+**1. Claude never painted the reply in a background tab.** The ask
+submitted, the server finished the turn, Claude's own status announcer
+said "Claude finished the response" - and no assistant message was ever
+rendered into the DOM. The adapter polled for a node that was never
+going to appear, then reported `EMPTY_RESULT` on a question Claude had
+answered. The tell was the status announcer saying "finished" while the
+chat column stayed a few hundred characters long.
+
+`Page.bringToFront` before the ask fixes it: 2m16s timeout -> ~10s.
+The automation browser is headless-on-Xvfb, so raising a tab there does
+not touch the user's desktop. Do not skip this for claude.
+
+**2. The retry used the wrong recovery action.** Navigating to a fresh
+chat does not clear a wedged page; a hard reload does. The retry now
+reloads and settles on real DOM content before re-reading.
+
+Both faults looked identical from the outside - "empty result" - and
+neither was the advisor failing. **When every advisor of one site fails
+the same way, look at the browser before blaming the site.**
+
+A related trap: `advisor-cdp-target.cjs` read only
+`OPENCLI_CDP_ENDPOINT` while `advisor-ask.sh` set `OPENCLI_CDP_PORT`. A
+manual run against a non-default port was silently answered by a dead
+browser, which looks exactly like "the site is broken". Both now honour
+`OPENCLI_CDP_PORT`.
+
+**3. Perplexity's quota wall looked like a broken UI.** After the first
+eight questions perplexity failed every remaining ask with
+`COMPOSE_FAILED: Could not submit prompt ... Perplexity UI may have
+changed`. The composer was there, the Submit button was there and enabled,
+and a real mouse click on it did nothing. The cause was a fixed overlay
+(`fixed inset-0 bg-black/50 pointer-events-auto`) sitting on top of the
+button, saying "You've reached your free search limit".
+
+Two lessons:
+
+- A real mouse click that does nothing means something is covering the
+  target, not that the target is broken. Check `elementFromPoint` and the
+  `pointer-events` of the button's ancestors before blaming the adapter.
+- The error message pointed at the wrong thing. The perplexity adapter now
+  detects the quota overlay before submitting and reports
+  `QUOTA_EXHAUSTED` with the notice text, so the reason is the quota and
+  not "the UI may have changed".
+
 ## Limits
 
 This measures the advisors on 21 questions written by the person building

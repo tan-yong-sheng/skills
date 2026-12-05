@@ -14,6 +14,7 @@
 #   advisor-eval-run.sh claude gemini            # only those advisors
 #   advisor-eval-run.sh --questions my.json      # a different question set
 #   advisor-eval-run.sh --limit 5               # first 5 questions (a smoke run)
+#   advisor-eval-run.sh --only arch-05,dbg-01   # only these question ids
 #   advisor-eval-run.sh --out /tmp/eval.json     # where to write results
 #
 # Output: a results json, and a scorecard printed at the end.
@@ -30,6 +31,7 @@ QUESTIONS="$SKILL_DIR/eval/questions.json"
 OUT=""
 ADVISORS=()
 LIMIT=0
+ONLY=""
 TIMEOUT="${ADVISOR_EVAL_TIMEOUT:-180}"
 
 while [ $# -gt 0 ]; do
@@ -37,6 +39,7 @@ while [ $# -gt 0 ]; do
  --questions) QUESTIONS="$2"; shift 2 ;;
  --out) OUT="$2"; shift 2 ;;
  --limit) LIMIT="$2"; shift 2 ;;
+ --only) ONLY="$2"; shift 2 ;;
  --timeout) TIMEOUT="$2"; shift 2 ;;
  -h|--help) sed -n '2,30p' "$0"; exit 0 ;;
  --) shift; break ;;
@@ -70,6 +73,15 @@ for q in d['questions']: print(q['id'])
 ")
 if [ "$LIMIT" -gt 0 ]; then
  QIDS=("${QIDS[@]:0:$LIMIT}")
+fi
+# --only takes a comma-separated list of question ids, so a single failed
+# question can be re-run without paying for the whole set again.
+if [ -n "$ONLY" ]; then
+ KEPT=()
+ for qid in "${QIDS[@]}"; do
+  case ",$ONLY," in *",$qid,"*) KEPT+=("$qid") ;; esac
+ done
+ QIDS=("${KEPT[@]}")
 fi
 echo "count     : ${#QIDS[@]} questions x ${#ADVISORS[@]} advisors"
 echo ""
