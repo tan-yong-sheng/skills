@@ -112,10 +112,10 @@ A JSON `ok:true` with an empty or stale `response` is a known failure mode (see 
 ## References
 
 - `references/advisor-commands.md` - full `ask` flag list per site, and the wrapper's own flags.
-- `references/support-matrix.md` - per-site capability, login state, CDP quirks, and known failure modes.
+- `references/support-matrix.md` - per-site capability, flags, response shapes, and known limits.
 - `references/advisor-eval.md` - the eval question set, how to run it, and how to read the scorecard.
 - `references/opencli-adapter-author.md` - how to extend or fix an adapter.
-- `references/opencli-autofix.md` - how to repair a broken adapter.
+- `references/opencli-autofix.md` - what to do when an advisor ask fails: hard stops, the diagnostic loop, and where to read deeper.
 
 ## Scripts
 
@@ -124,7 +124,7 @@ A JSON `ok:true` with an empty or stale `response` is a known failure mode (see 
 - `scripts/advisor-trace.sh` - lifecycle trace, quota cooldown, and failure classification (sourced by advisor-ask.sh).
 - `scripts/advisor-doctor.sh [--json] [site ...]` - login/health probe for every roster site.
 - `scripts/advisor-browser.sh {start|login|stop|restart|status|ensure|ensure-visible}` - manage the CDP browser.
-- `scripts/advisor-cdp-target.cjs` - CDP target helper (`pick`, `ready`, `reload`, `fresh`, `close`, `diagnose`).
+- `scripts/advisor-cdp-target.cjs` - CDP target helper (`pick`, `ready`, `reload`, `front`, `settle`, `close`, `diagnose`).
 - `scripts/ensure-browser.sh` - legacy extension-path browser check (not used by advisor runs).
 
 ## Structured answers
