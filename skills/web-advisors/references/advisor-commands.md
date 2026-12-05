@@ -140,9 +140,10 @@ opencli claude ask <prompt> [options]
 Response: `data[0].response`.
 Also: `read` (current chat turns), `detail`, `history`, `new`, `send`, `status`, `whoami`, `login`.
 
-The builtin adapter was broken (`EMPTY_RESULT`, upstream issue #2874); `~/.opencli/clis/claude/` carries the fix.
-`--new` had an additional typing race, also fixed. If `ask` ever returns `EMPTY_RESULT` again, retry once - the
-first call after `opencli daemon restart` can race the extension reconnect.
+The builtin adapter was broken (`EMPTY_RESULT`, upstream issue #2874); the local fix lives with the adapter in
+`~/.opencli/clis/claude/`. If `ask` ever returns `EMPTY_RESULT`, see
+`~/.opencli/docs/notes/web-advisors-browser-faults.md` before retrying - the usual cause is the browser layer,
+not the model.
 
 ## perplexity - works [ok] (third-party adapter, not bundled)
 
