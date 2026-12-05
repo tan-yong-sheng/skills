@@ -109,6 +109,31 @@ report. Before telling the user an advisor answered, confirm the reply is visibl
 `cua-driver` MCP tools (`get_window_state` on the advisor target, or `verify_state` for a composer/text predicate).
 A JSON `ok:true` with an empty or stale `response` is a known failure mode (see ADR-0006).
 
+## Comparing advisors
+
+To find out which advisor is better at a kind of question, use the eval set
+rather than asking one of them. It is 21 self-contained questions in four
+categories (architecture, debugging, design trade-offs, research), each with
+a grading key and trap keys that penalise a confidently wrong answer.
+
+```bash
+scripts/advisor-eval-run.sh claude gemini chatgpt --out /tmp/eval.json
+python3 scripts/advisor-eval-grade.py /tmp/eval.json
+```
+
+Advisors run in parallel; questions within one advisor run one at a time.
+`--only arch-05,dbg-01` re-runs specific questions, `--limit N` takes the
+first N. The grader is mechanical and never calls a model.
+
+**The measured spread is small.** On the 2026-12 run: claude 0.848, gemini
+0.815, chatgpt 0.807, all clean on traps. 13 of 21 questions had at least
+one advisor at a perfect score, and 5 of those were a three-way tie. That is
+**not** a routing signal - it is within the noise of one person's key
+choices. Do not pick an advisor by that table.
+
+`references/advisor-eval.md` has the question set, the key-writing rules
+(the part that actually matters), and what the eval cannot tell you.
+
 ## References
 
 - `references/advisor-commands.md` - full `ask` flag list per site, and the wrapper's own flags.
@@ -125,6 +150,8 @@ A JSON `ok:true` with an empty or stale `response` is a known failure mode (see 
 - `scripts/advisor-doctor.sh [--json] [site ...]` - login/health probe for every roster site.
 - `scripts/advisor-browser.sh {start|login|stop|restart|status|ensure|ensure-visible}` - manage the CDP browser.
 - `scripts/advisor-cdp-target.cjs` - CDP target helper (`pick`, `ready`, `reload`, `front`, `settle`, `close`, `diagnose`).
+- `scripts/advisor-eval-run.sh [advisors ...] [--out FILE] [--only IDS] [--limit N]` - run the eval question set.
+- `scripts/advisor-eval-grade.py RESULTS.json [--json]` - score an eval run mechanically.
 - `scripts/ensure-browser.sh` - legacy extension-path browser check (not used by advisor runs).
 
 ## Structured answers

@@ -84,7 +84,8 @@ Each advisor runs in its own thread; questions inside one advisor run one
 at a time. `advisor-ask.sh` takes a per-site lock, so this ordering keeps
 one site from being driven by two tabs at once.
 
-Results land in the `--out` file and are graded immediately:
+Results land in the `--out` file and are graded immediately. The columns
+are:
 
 ```
 advisor      answered  failed    mean  full  clean
@@ -158,30 +159,43 @@ The interesting output is not the mean score, it is the **pattern**:
 
 ## First measured result (2026-12)
 
-Two advisors, 21 questions each, 0 failures, no truncation:
+Three advisors, 21 questions each, 0 failures, no truncation:
 
-| advisor | mean | full | clean |
+| advisor | mean | fully correct | clean on traps |
 |---|---|---|---|
-| chatgpt | 0.836 | 8 | 21 |
-| gemini | 0.791 | 7 | 21 |
+| claude | 0.848 | 10 | 21 |
+| gemini | 0.815 | 9 | 21 |
+| chatgpt | 0.807 | 8 | 21 |
 
 Read carefully:
 
-- **Both are clean on traps.** Neither confidently asserts the wrong
+- **All three are clean on traps.** None confidently asserts the wrong
   approach. The folklore risk that motivated the trap design did not
   materialise on this question set.
-- **The gap is small and mostly phrasing.** Both gave the same correct
-  architecture answer on arch-01; chatgpt happened to say "in-memory" where
-  gemini said "in-process". A 0.045 mean gap is within the noise of one
-  person's key choices, not evidence one advisor is better.
-- **arch-03 is the honest hard case.** Both said "do not adopt Kafka, use
-  async jobs"; neither named the modular-monolith pattern. The question
-  rewards vocabulary, and both answers are substantively right.
+- **The spread is small and mostly phrasing.** A 0.041 mean gap between
+  first and last is within the noise of one person's key choices. On
+  arch-01 chatgpt said "in-memory" where claude said "in process"; the
+  answers agree, the vocabulary differs. This is **not** evidence that one
+  advisor is better.
+- **Most questions did not separate them.** 13 of 21 had at least one
+  advisor at a perfect score; 5 of those were a three-way tie and 4 a
+  two-way tie. Only 4 questions had a single perfect advisor.
+- **8 questions had no perfect score from anyone.** These are where the
+  vocabulary gaps live - see the next point.
+- **The hard cases are vocabulary, not reasoning.** On arch-03 the best
+  answer scored 0.70. The grader rewards the phrase "do not adopt Kafka"
+  and the answers said "avoid a message broker" instead, and they were
+  substantively right. What they missed was vocabulary the brief never
+  used.
 
-**What this run cannot tell you:** claude never returned a reply (it
-submitted but produced no response within the timeout) and perplexity was
-quota-limited. Two advisors is half the stack. Re-run when all four are
-available before drawing a routing decision.
+**What this run cannot tell you:** perplexity was quota-limited and is not
+in the table. Three of four advisors is most of the stack, but a routing
+decision needs all four.
+
+**Do not build routing off this table.** A 0.04 spread measured on 21
+questions written by one person does not separate three frontier models.
+If you want task-aware routing, the win-rate data has to come from real
+advisor sessions, not from this set.
 
 ## When an advisor returns no answer
 
