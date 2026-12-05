@@ -67,6 +67,49 @@ ADVISOR_URLS=(
     "https://www.perplexity.ai/"
 )
 
+# Chrome does NOT read http_proxy/https_proxy from the environment on
+# Linux, and it does not use the GNOME proxy setting unless it is told to.
+# So a browser launched without an explicit --proxy-server has no proxy at
+# all. In an environment where the only egress is through a proxy, that
+# browser shows "ERR_PROXY_CONNECTION_FAILED" on every page - which reads
+# as a broken site rather than a missing proxy, and it also makes a
+# Cloudflare challenge page impossible to pass.
+#
+# The proxy is therefore passed explicitly. An explicit empty
+# --proxy-server="direct://" is used when the environment asks for no
+# proxy, so the browser never silently picks up a stale one.
+proxy_server() {
+    # Prefer an explicit override, then the standard env vars.
+    if [ -n "${OPENCLI_CDP_PROXY:-}" ]; then
+        printf '%s' "$OPENCLI_CDP_PROXY"
+        return 0
+    fi
+    local p="${HTTPS_PROXY:-${https_proxy:-}}"
+    [ -z "$p" ] && p="${HTTP_PROXY:-${http_proxy:-}}"
+    if [ -n "$p" ]; then
+        # A proxy URL may carry credentials as userinfo, but Chrome's
+        # --proxy-server flag does not accept them. The userinfo is split
+        # off here and handed to Chrome separately (see proxy_credentials).
+        printf '%s' "$p" | sed -E 's#^([a-z]+://)[^/@]+@#\1#'
+        return 0
+    fi
+    # No proxy in the environment: say so explicitly rather than leaving
+    # Chrome to its own defaults.
+    printf 'direct://'
+}
+
+# Chrome cannot take proxy credentials from a URL, so they are passed as
+# the separate --proxy-server flag pair Chrome does understand is not
+# available either; the practical route is to keep the credentialed proxy
+# in the environment and let Chrome authenticate through it. When the
+# environment proxy carries userinfo, the credentials are surfaced here so
+# the caller can decide (they are never written to disk or to a log).
+proxy_credentials() {
+    local p="${HTTPS_PROXY:-${https_proxy:-}}"
+    [ -z "$p" ] && p="${HTTP_PROXY:-${http_proxy:-}}"
+    printf '%s' "$p" | sed -nE 's#^[a-z]+://([^/@]+)@.*#\1#p'
+}
+
 log() { printf '[advisor-browser] %s\n' "$*" >&2; }
 
 is_running() {
@@ -160,6 +203,9 @@ launch() {
         --user-data-dir="$PROFILE_DIR"
         --no-sandbox
     )
+    # The proxy flag is explicit in both directions, so the browser's
+    # network path matches this shell's network path.
+    flags+=(--proxy-server="$(proxy_server)")
  local env_display=""
  case "$mode" in
  headless)

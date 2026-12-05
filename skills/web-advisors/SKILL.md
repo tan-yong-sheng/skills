@@ -113,6 +113,7 @@ A JSON `ok:true` with an empty or stale `response` is a known failure mode (see 
 
 - `references/advisor-commands.md` - full `ask` flag list per site, and the wrapper's own flags.
 - `references/support-matrix.md` - per-site capability, login state, CDP quirks, and known failure modes.
+- `references/advisor-eval.md` - the eval question set, how to run it, and how to read the scorecard.
 - `references/opencli-adapter-author.md` - how to extend or fix an adapter.
 - `references/opencli-autofix.md` - how to repair a broken adapter.
 

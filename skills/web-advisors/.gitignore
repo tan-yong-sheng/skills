@@ -1,0 +1,6 @@
+# Python bytecode from importing the grader in the self-test.
+__pycache__/
+*.pyc
+
+# Local eval output.
+eval/results/

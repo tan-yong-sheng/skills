@@ -295,6 +295,12 @@ case "$MODE" in
         ;;
 esac
 
+# The CDP endpoint must be exported BEFORE any cdp-target call. The target
+# helper reads OPENCLI_CDP_ENDPOINT to decide which browser to talk to, and
+# a stale default would pick a target belonging to a different browser
+# instance - which then vanishes mid-ask and is reported as target-lost.
+export OPENCLI_CDP_ENDPOINT="$ENDPOINT"
+
 # 2. Exactly one page target per advisor site.
 # An aged target is a liability: Perplexity's page accumulates old answers in
 # the reused thread and its submit button stops responding, and the other
@@ -351,9 +357,19 @@ for attempt in $(seq 1 "$ATTEMPTS"); do
  if [ "$attempt" -gt 1 ]; then
  log "retrying ($attempt/$ATTEMPTS) after a transient failure"
  trace "retry" "attempt=$attempt"
-        # Re-prime with a brand-new tab. A reload keeps the aged state that
-        # just failed (old answers in the thread, a dead submit button), while
-        # a new tab gives a clean composer and a live submit button.
+        # Re-prime with a fresh page. A reload keeps the aged state that just
+        # failed (old answers in the thread, a dead submit button), while a
+        # fresh page gives a clean composer and a live submit button.
+        #
+        # Navigate the EXISTING target in place first. Opening a new tab
+        # races: the tab can still be mid-navigation when the adapter
+        # attaches, and then it reads chrome-error://chromewebdata/ and
+        # reports AUTH_REQUIRED for a site that is logged in fine. Navigating
+        # in place keeps one known-good target for the site.
+ if [ -n "$TARGET_ID" ] && node "$TARGET_SH" fresh "$TARGET_ID" "$TARGET_URL" >/dev/null 2>&1; then
+ log "reloaded $SITE target to a fresh page"
+ else
+        # The target was lost or unusable. Open a replacement tab.
  node "$TARGET_SH" close "$TARGET_ID" >/dev/null 2>&1 || true
  TARGET_ID="$(curl -sf --max-time 8 -X PUT "$ENDPOINT/json/new?$(python3 -c 'import urllib.parse,sys; print(urllib.parse.quote(sys.argv[1], safe=""))' "$TARGET_URL")" \
             | python3 -c 'import json,sys
@@ -368,6 +384,7 @@ except Exception:
             # SUBSTRING, so two live tabs make the adapter's target selection
             # ambiguous and it can attach to the wrong (or a half-loaded) page.
  node "$TARGET_SH" pick "$HOST" "$TARGET_ID" >/dev/null 2>&1 || true
+ fi
  fi
  for _ in $(seq 1 40); do
  [ -n "$TARGET_ID" ] && [ "$(node "$TARGET_SH" ready "$TARGET_ID" 2>/dev/null || echo no)" = "yes" ] && break

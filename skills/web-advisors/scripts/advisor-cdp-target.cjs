@@ -72,9 +72,23 @@ async function pick(host, keepId) {
  const url = (t.url || '').toLowerCase();
  const title = t.title || '';
  if (!url.includes(needle)) continue;
+ // An error page is not a usable site at all. Chrome reports these as
+ // chrome-error://chromewebdata/, which no longer contains the host, so it
+ // is normally filtered out above; the explicit check keeps a target whose
+ // title still carries the host from being chosen.
+ if (url.startsWith('chrome-error://')) continue;
  let score = 0;
  if (url && url !== 'about:blank') score += 2;
  if (title && title.toLowerCase() !== 'new tab') score += 1;
+ // Prefer a fresh conversation over an aged one. An aged chat carries the
+ // previous question and its answer, and the adapter then reads the OLD
+ // answer back instead of the new one - the ask appears to succeed with
+ // the wrong content, or times out with the prompt still sitting in the
+ // composer. Both failure modes were seen with a stale claude tab whose
+ // title was still the host.
+ const agedConversation = /\/chat\/[0-9a-f]{8,}|\/c\/[0-9a-f]{8,}|\/app\/[0-9a-f]{8,}/.test(url)
+   || /\bconversation\b|\bchat with\b/i.test(title);
+ if (!agedConversation) score += 4;
     // An explicit keep wins: the caller just opened this tab and wants it.
  if (keepId && t.id === keepId) score += 100;
  rows.push({ score, id: t.id });
@@ -218,9 +232,26 @@ async function diagnose(targetId) {
  const found = (list) => list.filter((s) => Array.from(document.querySelectorAll(s)).some(isVisible));
  const composerHits = found(S);
  const submitHits = found(B);
- const modalEls = Array.from(document.querySelectorAll('dialog[open], [role="dialog"], [class*="modal" i], [class*="overlay" i]')).filter(isVisible);
- const modal = modalEls.length;
- const modalText = modalEls.slice(0, 2).map((el) => (el.innerText || '').replace(/\\s+/g, ' ').trim().slice(0, 160));
+ // A modal only counts if it actually blocks the composer. A page-wide
+ // wrapper (an overlay container, or a fixed banner) is not a modal, and
+ // treating one as a modal produced a false "modal-blocking" failure on
+ // chatgpt, whose "Free offer" banner matched the overlay selector while
+ // the composer was perfectly usable.
+ const modalSel = 'dialog[open], [role="dialog"], [class*="modal" i]';
+ const blocksComposer = (el) => {
+   const composer = document.querySelector(S.find(Boolean));
+   if (!composer) return true;
+   const cr = composer.getBoundingClientRect();
+   const r = el.getBoundingClientRect();
+   // The composer is covered when the element overlaps its centre.
+   const cx = cr.left + cr.width / 2;
+   const cy = cr.top + cr.height / 2;
+   return cx >= r.left && cx <= r.right && cy >= r.top && cy <= r.bottom;
+ };
+ const modalEls = Array.from(document.querySelectorAll(modalSel)).filter(isVisible);
+ const blocking = modalEls.filter(blocksComposer);
+ const modal = blocking.length;
+ const modalText = blocking.slice(0, 2).map((el) => (el.innerText || '').replace(/\\s+/g, ' ').trim().slice(0, 160));
  const loginWall = Array.from(document.querySelectorAll('input[type="password"], [class*="login" i], [class*="signin" i]'))
    .filter(isVisible).length;
  return {
