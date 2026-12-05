@@ -17,11 +17,11 @@
 # given. Exit code is the transport's.
 #
 # The transport lives outside this skill so other skills can reuse it:
-#   ${ADVISOR_TRANSPORT:-$HOME/.opencli/scripts/advisor/advisor-ask.sh}
+#   ${ADVISOR_TRANSPORT_DIR:-$HOME/.opencli/scripts/advisor}/advisor-ask.sh
 set -euo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
-TRANSPORT="${ADVISOR_TRANSPORT:-$HOME/.opencli/scripts/advisor/advisor-ask.sh}"
+TRANSPORT="${ADVISOR_TRANSPORT_DIR:-$HOME/.opencli/scripts/advisor}/advisor-ask.sh"
 CONTRACT_SH="$HERE/advisor-contract.py"
 
 SITE=""; PROMPT=""; CONTRACT=0; MODE=""; PROFILE=""
@@ -82,6 +82,12 @@ ARGS=("$SITE" "$PROMPT" --host "$HOST" --url "$URL")
 [ -n "$PROFILE" ] && ARGS+=(--profile "$PROFILE")
 [ "${#EXTRA[@]}" -gt 0 ] && ARGS+=("${EXTRA[@]}")
 ARGS+=("$@")
+
+if [ ! -x "$TRANSPORT" ]; then
+ echo "ERROR: the advisor transport is missing at $TRANSPORT" >&2
+ echo "It lives in ~/.opencli/scripts/advisor/. Set ADVISOR_TRANSPORT_DIR if it is elsewhere." >&2
+ exit 2
+fi
 
 if OUT="$("$TRANSPORT" "${ARGS[@]}")"; then RC=0; else RC=$?; fi
 
