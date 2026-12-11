@@ -1,6 +1,0 @@
-blank_issues_enabled: true
-contact_links:
-  - name: Known issues
-    url: https://github.com/OWNER/REPO/issues?q=is%3Aissue+is%3Aopen+label%3Aknown-issue
-    about: Search open issues first — your report may already be tracked.
-  # Replace OWNER/REPO with the target repository. Add more links (docs, Discord, Discussions) as needed.

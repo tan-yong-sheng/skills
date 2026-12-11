@@ -7,6 +7,11 @@ metadata:
   version: 1.0.0
   build_pattern: "Three deterministic stdlib CLIs over the session transcripts Claude Code, Codex and Pi already write (finder, timeline with a recorded/inferred causal chain, typed claim checker), pluggable per-harness adapters in trace_core.py"
   distinct_from: "zero-hallucination-coder (facts about code not yet read; this is facts about work already done); self-eval (scores the quality of the current session); skill-retro (grades skill use across many sessions); collab-proof (who drove a session); session-handoff and handoff (forward-looking summaries, which this can check)"
+  credits:
+    skill: agent-run-forensics
+    author: alirezarezvani
+    url: "https://github.com/alirezarezvani/claude-skills/blob/d0b479c/engineering/agent-run-forensics/skills/agent-run-forensics/SKILL.md"
+    
 ---
 
 # Agent Run Forensics
