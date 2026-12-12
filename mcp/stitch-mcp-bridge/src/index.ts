@@ -10,7 +10,6 @@ import {
 const CONFIG = {
   upstreamUrl:
     process.env.STITCH_MCP_URL ?? "https://stitch.googleapis.com/mcp",
-  quotaProject: process.env.GOOGLE_CLOUD_PROJECT,
   tokenHelper:
     process.env.STITCH_TOKEN_HELPER ?? `${import.meta.dir}/token.ts`,
 };
@@ -63,12 +62,7 @@ async function main() {
     new URL(CONFIG.upstreamUrl),
     {
       requestInit: {
-        headers: {
-          ...authHeaders,
-          ...(CONFIG.quotaProject
-            ? { "x-goog-user-project": CONFIG.quotaProject }
-            : {}),
-        },
+        headers: authHeaders,
       },
     },
   );

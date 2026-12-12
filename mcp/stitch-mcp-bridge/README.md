@@ -24,4 +24,4 @@ Client registration (pi / Claude Code / Cursor):
 }
 ```
 
-Env: `GOOGLE_CLOUD_PROJECT` (sent as `x-goog-user-project`), `STITCH_MCP_URL` (optional override).
+Env: `GOOGLE_CLOUD_PROJECT` (sent as `x-goog-user-project`; falls back to `gcloud config get-value project` when unset), `STITCH_MCP_URL` (optional override).

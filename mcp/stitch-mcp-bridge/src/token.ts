@@ -55,12 +55,39 @@ async function accessToken(): Promise<string> {
   return token;
 }
 
-function quotaProject(): string {
-  return (
-    process.env.GOOGLE_CLOUD_PROJECT ??
-    process.env.STITCH_QUOTA_PROJECT ??
-    ""
-  ).trim();
+async function quotaProject(): Promise<string> {
+  const configured = process.env.GOOGLE_CLOUD_PROJECT?.trim();
+
+  if (configured) {
+    return configured;
+  }
+
+  try {
+    const child = Bun.spawn(
+      ["gcloud", "config", "get-value", "project"],
+      {
+        stdout: "pipe",
+        stderr: "ignore",
+      },
+    );
+
+    const [stdout, exitCode] = await Promise.all([
+      new Response(child.stdout).text(),
+      child.exited,
+    ]);
+
+    if (exitCode === 0) {
+      const project = stdout.trim();
+
+      if (project && project !== "(unset)") {
+        return project;
+      }
+    }
+  } catch {
+    // Quota project is optional at this stage.
+  }
+
+  return "";
 }
 
 async function main(): Promise<void> {
@@ -71,7 +98,7 @@ async function main(): Promise<void> {
       Authorization: `Bearer ${token}`,
     };
 
-    const project = quotaProject();
+    const project = await quotaProject();
 
     if (project) {
       headers["x-goog-user-project"] = project;

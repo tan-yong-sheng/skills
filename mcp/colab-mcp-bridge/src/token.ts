@@ -191,7 +191,7 @@ async function accessToken(): Promise<string> {
 }
 
 async function quotaProject(): Promise<string> {
-  const configured = process.env.COLAB_QUOTA_PROJECT?.trim();
+  const configured = process.env.GOOGLE_CLOUD_PROJECT?.trim();
 
   if (configured) {
     return configured;
