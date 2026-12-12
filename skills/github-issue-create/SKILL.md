@@ -2,13 +2,30 @@
 name: github-issue-create
 description: File a GitHub issue against a repository that ships YAML issue forms in .github/ISSUE_TEMPLATE/. Use when the user asks to open, file, or raise an issue, to report a bug or request a feature, in such a repository, or when an issue must respect that repository's own issue form. `gh issue create` cannot fill a YAML form, so this skill renders the form's body itself and posts it. For a repository with no YAML form, plain `gh issue create --body-file` is enough and this skill is not needed.
 metadata:
-  version: 1.4.0
+  version: 1.4.1
+  created: "2026-12-12"
+  updated: "2026-12-11"
   sources:
-    - "https://github.com/github/docs/blob/main/content/communities/using-templates-to-encourage-useful-issues-and-pull-requests/syntax-for-githubs-form-schema.md"
-    - "https://github.com/google-gemini/gemini-cli/blob/main/.gemini/skills/github-issue-creator/SKILL.md"
-    - "https://github.com/github/awesome-copilot/blob/main/skills/github-issues/SKILL.md"
-    - "https://github.com/NVIDIA/skills/tree/main/skills/mcore-create-issue"
-    - "https://github.com/Dimillian/Skills/blob/main/github/SKILL.md"
+    - url: "https://github.com/github/docs/blob/main/content/communities/using-templates-to-encourage-useful-issues-and-pull-requests/syntax-for-githubs-form-schema.md"
+      sha: "e85b5032f062ca8a54c489139c221d25e31db885"
+      synced: "2026-12-11"
+      role: reference
+    - url: "https://github.com/google-gemini/gemini-cli/blob/main/.gemini/skills/github-issue-creator/SKILL.md"
+      sha: "0063581e47cbe8c98628b0162a40101f852eddd2"
+      synced: "2026-12-11"
+      role: reference
+    - url: "https://github.com/github/awesome-copilot/blob/main/skills/github-issues/SKILL.md"
+      sha: "5c41b09e01a9987895231cd8e9472befaf7e3155"
+      synced: "2026-12-11"
+      role: reference
+    - url: "https://github.com/NVIDIA/skills/tree/main/skills/mcore-create-issue"
+      sha: "416539cb3ce46f17706072b1571369c11bd1a49e"
+      synced: "2026-12-11"
+      role: reference
+    - url: "https://github.com/Dimillian/Skills/blob/main/github/SKILL.md"
+      sha: "3db84e63d050ffd212537e61628a128365ec793f"
+      synced: "2026-12-11"
+      role: reference
 ---
 
 # Create a GitHub issue

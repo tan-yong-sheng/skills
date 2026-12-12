@@ -2,10 +2,16 @@
 name: review-pr-feedback
 description: List, reply to, and resolve pull-request review feedback on GitHub. Use when a merge is blocked by unresolved review threads, or when you need to inspect, answer, or close review comments on a PR.
 metadata:
+  version: 1.0.1
+  created: "2026-11-30"
+  updated: "2026-12-12"
   credits:
     skill: babysit-pr
     author: Theo Browne
     url: "https://github.com/t3dotgg/tstack/blob/main/skills/babysit-pr/SKILL.md"
+    sha: "6efae364201abc9d9f07443e9caa461f42e51090"
+    synced: "2026-11-30"
+    role: reference
 ---
 
 # Review PR feedback

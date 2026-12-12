@@ -2,10 +2,15 @@
 name: write-pr
 description: Write the body of a GitHub pull request. Use before running `gh pr create` or editing a PR body, when a change needs a Summary, Evidence, Testing, Risk, How to revert, and Merge Danger sections that review bots can act on.
 metadata:
+  version: 1.0.0
+  created: "2026-12-01"
+  updated: "2026-12-01"
   credits:
     skill: pr
     author: mattpocock
     url: "https://github.com/mattpocock/skills/blob/main/skills/engineering/pr/SKILL.md"
+    sha: "e484a8095543718ced436b9b49a8160ed4554000"
+    synced: "2026-12-01"
 ---
 
 # PR body

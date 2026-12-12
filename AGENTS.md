@@ -44,3 +44,48 @@ internally, it moves.
   `skills/` ships.
 - Each skill is one job. If a skill is growing sections that another repo
   owns, move them rather than copying them.
+
+## Skill frontmatter
+
+Every `SKILL.md` carries a `metadata` block. Beyond `version`, it records
+where the skill came from so `bun run check:upstream` can tell whether the
+upstream moved:
+
+```yaml
+metadata:
+  version: 1.4.1
+  created: "2026-12-12"   # first commit date of this file
+  updated: "2026-12-11"   # last content change
+  credits:                # the upstream skill we adapted (at most one)
+    skill: pr
+    author: mattpocock
+    url: "https://github.com/mattpocock/skills/blob/main/skills/engineering/pr/SKILL.md"
+    sha: "e484a8095543718ced436b9b49a8160ed4554000"  # upstream commit we synced from
+    synced: "2026-12-01"                             # date of that sync
+    role: source            # source = we carry its content; reference = inspired by it
+  sources:               # reading material we consulted
+    - url: "https://github.com/github/docs/blob/main/content/.../syntax-for-githubs-form-schema.md"
+      sha: "e85b5032f062ca8a54c489139c221d25e31db885"
+      synced: "2026-12-11"
+      role: reference    # source = we adapted it; reference = we only read it
+```
+
+Rules:
+
+- `sha` is the full 40-character upstream commit the local file reflects.
+  For `credits` it is the commit the adaptation was taken from; for a
+  `sources` entry it is the commit that was read. Pin the commit that
+  existed at `synced`, not today's head - otherwise a later upstream change
+  is invisible.
+- `role: source` means upstream drift fails `bun run check:upstream`
+  (exit 1). Use it only when the local file carries upstream content.
+  `role: reference` is reported but does not fail. `credits.role` defaults
+  to `source`; set it to `reference` when the skill is inspired by the
+  upstream rather than a copy of it.
+- A `sources` entry may stay a bare string for material that is not worth
+  tracking; it is then reported as `unpinned`.
+- Bump `version` (patch) when the skill's content or its upstream pins
+  change, and keep `created`/`updated` as ISO dates.
+
+Rationale, evidence for each skill's `role`, and known limitations live in
+`docs/adr/0001-skill-upstream-sync-metadata.md`.

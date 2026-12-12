@@ -3,10 +3,15 @@ name: statechart
 description: "Check a TLA+ model with everystate or a Lean 4 proof and draw it as Mermaid. Report shortest bug paths for TLA+, and plain-English lemma graphs, proof trees, gaps, failing steps, native code, and custom axioms for Lean 4. Use for /statechart."
 disable-model-invocation: true
 metadata:
+  version: 1.0.0
+  created: "2026-12-12"
+  updated: "2026-12-12"
   credits:
-    skill: pr
+    skill: statechart
     author: backnotprop
     url: "https://github.com/backnotprop/pstack/blob/e5c94ba/skills/statechart/SKILL.md"
+    sha: "e5c94ba1ee98953e2377f31a89dda0f583b826b2"
+    synced: "2026-12-12"
 ---
 
 # Statechart

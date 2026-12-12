@@ -4,13 +4,17 @@ description: Use when asked why an agent did something, what a past session or r
 argument-hint: "[question about a past run] [--session ID | --trace PATH]"
 license: MIT
 metadata:
-  version: 1.0.0
+  version: 1.0.1
+  created: "2026-11-30"
+  updated: "2026-12-12"
   build_pattern: "Three deterministic stdlib CLIs over the session transcripts Claude Code, Codex and Pi already write (finder, timeline with a recorded/inferred causal chain, typed claim checker), pluggable per-harness adapters in trace_core.py"
   distinct_from: "zero-hallucination-coder (facts about code not yet read; this is facts about work already done); self-eval (scores the quality of the current session); skill-retro (grades skill use across many sessions); collab-proof (who drove a session); session-handoff and handoff (forward-looking summaries, which this can check)"
   credits:
     skill: agent-run-forensics
     author: alirezarezvani
     url: "https://github.com/alirezarezvani/claude-skills/blob/d0b479c/engineering/agent-run-forensics/skills/agent-run-forensics/SKILL.md"
+    sha: "d0b479c2a3e65dd470453bff6dc90a2e6463ddd6"
+    synced: "2026-12-12"
     
 ---
 

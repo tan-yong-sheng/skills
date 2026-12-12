@@ -1,0 +1,9 @@
+{
+  "name": "tan-yong-sheng-skills",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "check:upstream": "bun run scripts/check-upstream.ts",
+    "test": "bun test scripts/upstream-parse.test.ts"
+  }
+}

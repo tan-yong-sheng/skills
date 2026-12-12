@@ -7,8 +7,13 @@ description: >-
   when simlock CLI commands fail with auth or URL errors, when wiring a worker
   to a gateway over tailscale, or when minting tokens for the HTTP API.
 metadata:
+  version: 1.0.0
+  created: "2026-12-12"
+  updated: "2026-12-01"
   sources:
-    - https://incubator.callstack.com/simlock/docs/introduction
+    - url: https://incubator.callstack.com/simlock/docs/introduction
+      role: reference
+      synced: "2026-12-01"
 ---
 
 # Simlock Setup and Diagnosis

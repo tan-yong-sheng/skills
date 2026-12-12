@@ -2,14 +2,34 @@
 name: github-issue-templates
 description: Design, scaffold, check, and preview GitHub issue forms under .github/ISSUE_TEMPLATE/. Use when the user asks to add, create, write, or scaffold an issue template or issue form, when a repo has no issue template, when an existing form is rejected by GitHub, or when deciding which fields a form should ask for.
 metadata:
-  version: 1.3.0
+  version: 1.3.1
+  created: "2026-12-12"
+  updated: "2026-12-11"
   sources:
-    - "https://github.com/github/docs/blob/main/content/communities/using-templates-to-encourage-useful-issues-and-pull-requests/syntax-for-githubs-form-schema.md"
-    - "https://github.com/github/docs/blob/main/content/communities/using-templates-to-encourage-useful-issues-and-pull-requests/common-validation-errors-when-creating-issue-forms.md"
-    - "https://github.com/google-gemini/gemini-cli/blob/main/.gemini/skills/github-issue-creator/SKILL.md"
-    - "https://github.com/github/awesome-copilot/blob/main/skills/github-issues/SKILL.md"
-    - "https://github.com/NVIDIA/skills/tree/main/skills/mcore-create-issue"
-    - "https://github.com/Dimillian/Skills/blob/main/github/SKILL.md"
+    - url: "https://github.com/github/docs/blob/main/content/communities/using-templates-to-encourage-useful-issues-and-pull-requests/syntax-for-githubs-form-schema.md"
+      sha: "e85b5032f062ca8a54c489139c221d25e31db885"
+      synced: "2026-12-11"
+      role: reference
+    - url: "https://github.com/github/docs/blob/main/content/communities/using-templates-to-encourage-useful-issues-and-pull-requests/common-validation-errors-when-creating-issue-forms.md"
+      sha: "255dc76b58f1438c775be86cc6252d53e773a15f"
+      synced: "2026-12-11"
+      role: reference
+    - url: "https://github.com/google-gemini/gemini-cli/blob/main/.gemini/skills/github-issue-creator/SKILL.md"
+      sha: "0063581e47cbe8c98628b0162a40101f852eddd2"
+      synced: "2026-12-11"
+      role: reference
+    - url: "https://github.com/github/awesome-copilot/blob/main/skills/github-issues/SKILL.md"
+      sha: "5c41b09e01a9987895231cd8e9472befaf7e3155"
+      synced: "2026-12-11"
+      role: reference
+    - url: "https://github.com/NVIDIA/skills/tree/main/skills/mcore-create-issue"
+      sha: "416539cb3ce46f17706072b1571369c11bd1a49e"
+      synced: "2026-12-11"
+      role: reference
+    - url: "https://github.com/Dimillian/Skills/blob/main/github/SKILL.md"
+      sha: "3db84e63d050ffd212537e61628a128365ec793f"
+      synced: "2026-12-11"
+      role: reference
 ---
 
 # GitHub issue forms
