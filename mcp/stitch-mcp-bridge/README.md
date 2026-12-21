@@ -64,7 +64,10 @@ ready. stdout carries the MCP protocol.
 |---|---|
 | `STITCH_MCP_URL` | upstream server URL. Defaults to `https://stitch.googleapis.com/mcp`. |
 | `STITCH_TOKEN_HELPER` | path to a replacement token helper. Defaults to `src/token.ts`. |
-| `GOOGLE_CLOUD_PROJECT` | quota project sent as `x-goog-user-project`. Falls back to `gcloud config get-value project`. |
+| `GOOGLE_CLOUD_PROJECT` | quota project the built-in helper sends as `x-goog-user-project`. Falls back to `gcloud config get-value project`. |
+
+A replacement token helper sends its own headers, quota project included,
+because the bridge forwards the helper's headers unchanged.
 
 ## Token lifetime
 

@@ -74,17 +74,20 @@ new token.
 
 ## Quota project
 
-Every bridge sends the quota project as `x-goog-user-project`, so Google
-bills the call to the project you meant. Set `GOOGLE_CLOUD_PROJECT` to pin
-it. When the variable is unset the built-in helper falls back to `gcloud
-config get-value project`, and sends no header when that is unset too. A
-replacement token helper builds that header itself.
+The built-in token helpers send the quota project as `x-goog-user-project`,
+so Google bills the call to the project you meant. Set `GOOGLE_CLOUD_PROJECT`
+to pin it. When the variable is unset the built-in helper falls back to
+`gcloud config get-value project`, and sends no header when that is unset
+too. A configured replacement helper owns its own headers: the bridge passes
+them through unchanged, so a replacement that replaces the built-in helper
+has to send `x-goog-user-project` itself for the call to be billed to a quota
+project.
 
 ## Environment variables
 
 | Variable | Used by | Meaning |
 |---|---|---|
-| `GOOGLE_CLOUD_PROJECT` | all three | quota project sent as `x-goog-user-project` |
+| `GOOGLE_CLOUD_PROJECT` | all three | quota project the built-in helper sends as `x-goog-user-project` |
 | `COLAB_TOKEN_HELPER` | colab | path to a replacement token helper |
 | `STITCH_TOKEN_HELPER` | stitch | path to a replacement token helper |
 | `NOTEBOOKLM_TOKEN_HELPER` | notebooklm | path to a replacement token helper |
@@ -94,7 +97,8 @@ A replacement token helper is a script that prints a JSON object of headers,
 including `Authorization: Bearer <token>`, when it is called with `--header`.
 The bridge always passes that flag, runs the helper with the current runtime,
 and checks the output before it trusts it. A helper that prints only a bare
-token fails at startup.
+token fails at startup. A replacement helper also owns the quota project
+header, because the bridge forwards the helper's headers unchanged.
 
 ## Setup per bridge
 
