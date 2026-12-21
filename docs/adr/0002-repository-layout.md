@@ -29,7 +29,7 @@ could be fixed without touching a single URL.
 
 ## Decision
 
-The top level is a fixed set of directories, one per kind of content:
+The top level is a fixed set of content directories, one per kind of content:
 
 | Directory | Holds |
 |---|---|
@@ -39,6 +39,10 @@ The top level is a fixed set of directories, one per kind of content:
 | `pages/` | published static sites, one folder each |
 | `docs/` | decision records and documentation |
 | `scripts/` | repository tooling |
+
+`.github/` also sits at the top level. It holds the workflows rather than
+content, and it is where GitHub expects CI configuration to live, so it is
+outside the set above.
 
 `AGENTS.md` also names `skills-reference/` as a reserved working area, but no
 directory by that name has ever existed in this repository, so it is not part
