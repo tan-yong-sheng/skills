@@ -90,7 +90,7 @@ reporting - `scripts/feynman-run` does this and exits non-zero.
 | 2 | usage error, or an interactive workflow |
 | 3 | feynman exited non-zero |
 | 4 | timed out with nothing on disk |
-| 5 | partial: some required artifacts exist, the contract is not met |
+| 5 | partial: the run left usable work behind but did not finish |
 
 Exit 5 also covers the case where the main contract was met but the review
 pass did not complete: the report exists, the second pair of eyes did not
@@ -105,7 +105,8 @@ Default timeouts, in seconds: `summarize` 600, `review`/`audit`/`compare`/
 `draft` 1200, `deepresearch`/`recipe` 1800, `lit` 2700. One global limit
 could not fit both ends - `lit` was cut off at 1400s mid-run - and a timeout
 is a failed run, so the limit should fit the workflow's normal cost.
-`--timeout` overrides it.
+`--timeout` overrides it. The review pass keeps its own 2700s limit, which
+`--timeout` does not change.
 
 ## The in-run verifier is not the gate
 
@@ -172,6 +173,9 @@ consequences:
   slug.
 - **Checking artifacts by a guessed name fails.** Verify against the files on
   disk, resolving the slug from them. `scripts/contract.ts` does this.
+  `bun test scripts/contract.test.ts` verifies the artifact map against
+  Feynman's own prompt templates, so a wrong path fails a test rather than a
+  run.
 
 `scripts/feynman-run` also states the slug in the prompt, which makes the
 requested one authoritative most of the time - but a model can still derive
