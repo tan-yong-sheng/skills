@@ -3,7 +3,8 @@
 These static pages are the public home of **NotebookLM MCP**, a Model Context
 Protocol bridge for Google NotebookLM.
 
-GitHub Pages serves this folder at the repository root, so the live URLs are:
+GitHub Pages serves the contents of this folder at the site root, so the live
+URLs are:
 
 | Page | URL |
 |---|---|

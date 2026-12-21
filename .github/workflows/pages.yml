@@ -6,7 +6,7 @@ on:
     branches:
       - "main"
     paths:
-      - "notebooklm-mcp/**"
+      - "pages/notebooklm-mcp/**"
       - ".github/workflows/pages.yml"
   workflow_dispatch:
 
@@ -30,6 +30,6 @@ jobs:
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:
-          path: notebooklm-mcp
+          path: pages/notebooklm-mcp
       - id: deployment
         uses: actions/deploy-pages@v4
