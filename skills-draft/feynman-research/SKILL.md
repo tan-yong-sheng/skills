@@ -2,9 +2,9 @@
 name: feynman-research
 description: Run a source-heavy research workflow through the Feynman CLI (deepresearch, lit, audit, review, replicate, recipe, compare, draft, autoresearch). Use when the user asks for deep research, a literature review, a paper-vs-code audit, a research critique, a replication plan, an ML training recipe, a source comparison, a paper-style draft, or a bounded experiment loop. Returns cited artifacts under outputs/ and papers/ with a provenance sidecar.
 metadata:
-  version: 0.2.0
+  version: 0.2.1
   created: "2026-12-13"
-  updated: "2026-12-13"
+  updated: "2026-12-22"
   credits:
     skill: deep-research
     author: Companion-Inc
@@ -99,10 +99,13 @@ and checks the artifact contract on disk:
   line on stderr.
 - **Exit 0 means the contract was met.** Exit 1 means the model finished the
   work without writing any of the files; exit 3 means feynman itself failed;
-  exit 4 is a timeout with nothing on disk; exit 5 is **partial** - some
-  required artifacts exist but the contract is not met. Exit 5 means the run
-  left usable work behind and needs a second pass, not that it failed
-  outright.
+  exit 4 is a timeout with nothing on disk; exit 5 is **partial** - the run
+  left usable work behind but did not finish. Exit 5 has three causes: some
+  required artifacts exist but the contract is not met; feynman exited
+  non-zero after writing artifacts, so the run stopped before the review
+  pass; or the main contract passed but the review pass itself did not
+  complete. Either way the run needs a second pass, not a restart from
+  nothing.
 
 Other flags: `--model <provider/model>`, `--thinking <level>`,
 `--timeout <seconds>` (defaults per workflow, see below), `--workspace <dir>`,
@@ -111,7 +114,8 @@ Other flags: `--model <provider/model>`, `--thinking <level>`,
 **Timeouts.** The default is per workflow, because one limit cannot fit both
 ends of the range: `summarize` 600s, `review`/`audit`/`compare`/`draft`
 1200s, `deepresearch`/`recipe` 1800s, `lit` 2700s. `--timeout` overrides it
-for one run.
+for one run. The review pass keeps its own 2700s limit, so a short
+`--timeout` does not bound the second pass.
 
 **The review pass.** After `deepresearch` or `lit` meets its contract, the
 script runs the `review` workflow over the finished report, in its own
@@ -119,8 +123,10 @@ workspace (`<slug>-review`), and prints the severity-tagged findings it
 produced. The in-run verifier is not enough on its own - it reported "PASS
 WITH NOTES" on a report that carried a fabricated example. `--no-review` skips
 the second pass. The run's exit code does not change when the review finds
-problems: a finding is something to report, not a failure. Exit 5 means the
-main contract passed but the review pass itself did not complete.
+problems: a finding is something to report, not a failure. When the review
+pass itself does not complete - it missed its contract, or it wrote its files
+and then exited non-zero - the run exits 5 - the main contract passed,
+and only the second pass has to be re-run.
 
 **Sessions.** Each topic gets its own session store at
 `<workspace>/<slug>/.sessions`, so a run can never resume another topic's
@@ -195,5 +201,3 @@ citations are checkable.
 - `scripts/feynman-run` - the driver (TypeScript; `scripts/feynman-run` picks the runtime).
 - `scripts/feynman-w` - same, plus `--cwd` pinning for non-workflow commands.
 - `scripts/contract.ts` - the artifact contract map and the disk check.
-  `bun test scripts/contract.test.ts` verifies the map against Feynman's own
-  prompt templates, so a wrong path fails a test rather than a run.

@@ -65,15 +65,14 @@ workflow, same date:
 | Model behaviour | Result |
 |---|---|
 | wrote every required file | all 5 required artifacts on disk; `Verification: PASS WITH NOTES` |
-| wrote every required file | all 5 required artifacts on disk; `Verification: PASS WITH NOTES` |
 | wrote only the plan | the closing message named a provenance file and a brief; neither existed. On a second topic it also stopped after the plan, having done the web searches |
 | wrote the summary, skipped the raw file | `outputs/<slug>-summary.md` present, `outputs/.notes/<slug>-raw.txt` missing. The summary itself was good - the run is still incomplete, because the source was never kept on disk |
 
-The third row is the dangerous one: the model does the research and writes a
+The second row is the dangerous one: the model does the research and writes a
 good plan, then stops. The output looks complete in the transcript, so
 nothing signals the problem except the missing files.
 
-The fourth row is the same class of failure at a smaller scale: a partial
+The third row is the same class of failure at a smaller scale: a partial
 run whose visible output is fine.
 
 The failure mode is silent. Always list the directory yourself before
@@ -90,11 +89,13 @@ reporting - `scripts/feynman-run` does this and exits non-zero.
 | 2 | usage error, or an interactive workflow |
 | 3 | feynman exited non-zero |
 | 4 | timed out with nothing on disk |
-| 5 | partial: some required artifacts exist, the contract is not met |
+| 5 | partial: the run left usable work behind but did not finish |
 
 Exit 5 also covers the case where the main contract was met but the review
 pass did not complete: the report exists, the second pair of eyes did not
-happen, and the caller needs to know that.
+happen, and the caller needs to know that. The review pass counts as
+incomplete when it missed its contract, or when it wrote its files and then
+exited non-zero.
 
 Exit 5 is the one worth understanding. A run that got halfway leaves the
 plan and the drafts on disk and no final report. Treating that as a plain
@@ -105,7 +106,8 @@ Default timeouts, in seconds: `summarize` 600, `review`/`audit`/`compare`/
 `draft` 1200, `deepresearch`/`recipe` 1800, `lit` 2700. One global limit
 could not fit both ends - `lit` was cut off at 1400s mid-run - and a timeout
 is a failed run, so the limit should fit the workflow's normal cost.
-`--timeout` overrides it.
+`--timeout` overrides it. The review pass keeps its own 2700s limit, which
+`--timeout` does not change.
 
 ## The in-run verifier is not the gate
 
@@ -172,6 +174,11 @@ consequences:
   slug.
 - **Checking artifacts by a guessed name fails.** Verify against the files on
   disk, resolving the slug from them. `scripts/contract.ts` does this.
+  `bun test scripts/contract.test.ts` verifies the artifact map against
+  Feynman's own prompt templates, so a wrong path fails a test rather than a
+  run - but only where Feynman is installed, because the templates are read
+  from the local install. Without that install the test is skipped and the
+  map goes unchecked.
 
 `scripts/feynman-run` also states the slug in the prompt, which makes the
 requested one authoritative most of the time - but a model can still derive

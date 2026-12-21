@@ -21,6 +21,8 @@ const ENTRY = join(import.meta.dir, "feynman-run.ts");
  * It reads the slug out of the prompt (the driver states it there), works out
  * which workflow it was asked for, and writes that workflow's artifacts.
  * `skip` names artifacts it must not write, and `fail` makes it exit non-zero.
+ * `fail_review` makes only the review pass exit non-zero, after it wrote its
+ * files.
  */
 const FAKE = `
 slug=$(printf '%s' "$*" | tr '\\n' ' ' | sed -n 's/.*Use the slug "\\([^"]*\\)".*/\\1/p')
@@ -52,6 +54,7 @@ case "$workflow" in
     [ "$SKIP" = "review" ] || touch "$cwd/outputs/.plans/$slug-review-plan.md"
     [ "$SKIP" = "review" ] || touch "$cwd/outputs/.drafts/$slug-review-evidence.md"
     [ "$SKIP" = "review" ] || printf '# Review\\n\\n## Critical Issues\\n\\n### C-1 - a fabricated example\\n\\n## Major Issues\\n\\nM1. an unsupported claim\\n\\nm1. a minor slip\\n' > "$cwd/outputs/$slug-review.md"
+    [ "$FAIL_REVIEW" = "1" ] && exit 2
     ;;
   lit)
     touch "$cwd/outputs/.plans/$slug.md"
@@ -167,6 +170,18 @@ describe("feynman-run", () => {
     );
     expect(result.code).toBe(5);
     expect(result.stderr).toContain("the review pass did not meet its contract");
+  });
+
+  test("exits 5 when the review pass wrote its artifacts but exited non-zero", async () => {
+    const { bin } = fakeFeynman();
+    const work = mkdtempSync(join(tmpdir(), "feynman-ws-"));
+    const result = await run(
+      ["deepresearch", "--slug", "topic", "the topic", "--workspace", work],
+      bin,
+      { FAIL_REVIEW: "1" },
+    );
+    expect(result.code).toBe(5);
+    expect(result.stderr).toContain("the review pass wrote its artifacts but exited non-zero");
   });
 
   test("refuses to resume a session", async () => {

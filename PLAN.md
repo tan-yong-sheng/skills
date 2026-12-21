@@ -19,8 +19,8 @@ tech: skills/<name>/SKILL.md + references/, scripts/, tests/
 files: [scripts/check-upstream.ts, scripts/upstream-parse.ts, scripts/upstream-parse.test.ts, docs/adr/**]
 links: [publish-skills]
 tech: scripts/check-upstream.ts, scripts/upstream-parse.ts, docs/adr/0001-skill-upstream-sync-metadata.md
-- [x] Pin every upstream source to the commit it was synced from {#upstream-pins-sha}
-  tech: metadata.credits.sha, metadata.sources[].sha in skills/github-issue-templates/SKILL.md
+- [x] Pin every GitHub upstream source to the commit it was synced from {#upstream-pins-sha}
+  tech: metadata.credits.sha, metadata.sources[].sha in skills/github-issue-templates/SKILL.md (a source that is not a github.com URL, such as simlock-setup's doc site, cannot carry a commit pin and is skipped by the check)
 - [x] Fail the check only when a `role: source` skill drifted {#upstream-pins-roles}
   tech: scripts/check-upstream.ts role: source -> exit 1, role: reference -> reported
 - [x] Cover the pin parser with tests {#upstream-pins-tests}
@@ -58,18 +58,18 @@ files: [skills/statechart/**]
 links: [agent-docs]
 tech: skills/statechart/scripts/statechart.ts, scripts/lean/, scripts/backends, scripts/frontends, scripts/passes
 - [x] Check a TLA+ model with everystate and draw it {#statecharts-tla}
-  tech: skills/statechart/scripts/statechart.ts, scripts/backends/everystate
+  tech: skills/statechart/scripts/statechart.ts, scripts/run.ts
 - [x] Check a Lean 4 proof and draw the proof tree {#statecharts-lean}
   tech: skills/statechart/scripts/lean/pipeline.ts, scripts/lean/Extract.lean
 - [x] Render to Mermaid, plain text and DOT {#statecharts-render}
-  tech: skills/statechart/scripts/frontends/mermaid.ts, plain-text.ts, dot.ts
+  tech: skills/statechart/scripts/backends/mermaid.ts, scripts/backends/plain-text.ts, scripts/frontends/dot.ts
 
 ## Handle GitHub issues and pull requests {#github-work}
 files: [skills/github-issue-create/**, skills/github-issue-templates/**, skills/review-pr-feedback/**, skills/write-pr/**]
 links: [agent-docs]
 tech: skills/github-issue-create/, skills/github-issue-templates/, skills/review-pr-feedback/, skills/write-pr/
 - [x] File an issue against a repo's own YAML issue form {#github-work-issue-create}
-  tech: skills/github-issue-create/scripts/issue_create.py, scripts/issue_form.py
+  tech: skills/github-issue-create/scripts/issue_create.py, skills/github-issue-templates/scripts/issue_form.py
 - [x] Design and scaffold issue forms {#github-work-issue-templates}
   tech: skills/github-issue-templates/scripts/issue_form.py, scripts/issue_templates.py
 - [x] List, answer and resolve PR review threads {#github-work-review-threads}
@@ -82,12 +82,12 @@ files: [AGENTS.md, docs/**]
 needs: [publish-skills]
 links: [upstream-pins]
 tech: AGENTS.md, docs/adr/
-- [x] Audit an AGENTS.md against a quality bar {#agent-docs-audit}
-  tech: claude-md-management:claude-md-improver (the library ships the replacement; skills/agents-md-improver/ retired here)
-- [x] Apply targeted updates instead of a rewrite {#agent-docs-update}
-  tech: claude-md-management:claude-md-improver (the library ships the replacement; skills/agents-md-improver/references/ retired here)
+- [ ] Audit an AGENTS.md against a quality bar {#agent-docs-audit}
+  tech: no installed component covers AGENTS.md: claude-md-management:claude-md-improver discovers CLAUDE.md, .claude.md and .claude.local.md only (skills/agents-md-improver/ retired here)
+- [ ] Apply targeted updates instead of a rewrite {#agent-docs-update}
+  tech: no installed component covers AGENTS.md: claude-md-management:claude-md-improver edits only the CLAUDE.md files it discovers (skills/agents-md-improver/references/ retired here)
 - [x] Keep the skill-library rules in this repo's AGENTS.md {#agent-docs-library-rules}
-  tech: AGENTS.md (skills/ ships, skills-reference/ and skills-draft/ are working areas)
+  tech: AGENTS.md (skills/ ships, skills-draft/ is the working area, skills-reference/ is reserved and absent)
 
 ## Bridge Google's MCP services to a local client {#mcp-bridges}
 files: [mcp/**]
@@ -99,8 +99,8 @@ tech: mcp/<name>-mcp-bridge/src/index.ts, src/token.ts
   tech: mcp/colab-mcp-bridge/src/token.ts (Secret Service, service=google-colab-cli)
 - [x] Keep one quota variable across the three bridges {#mcp-bridges-quota}
   tech: GOOGLE_CLOUD_PROJECT in mcp/*/src/token.ts
-- [x] Give the bridges a README each and one shared doc {#mcp-bridges-docs}
-  tech: mcp/README.md, mcp/colab-mcp-bridge/README.md, mcp/stitch-mcp-bridge/README.md (notebooklm bridge has none)
+- [ ] Give the bridges a README each and one shared doc {#mcp-bridges-docs}
+  tech: mcp/colab-mcp-bridge/README.md, mcp/stitch-mcp-bridge/README.md (notebooklm bridge has none)
 
 ## Show a real browser inside the terminal {#terminal-browser}
 files: []
@@ -118,16 +118,17 @@ tech: pages/index.html, pages/styles.css, pages/notebooklm-mcp/index.html
 - [ ] List the shipped skills and the bridges on the public page {#catalogue-index}
   tech: pages/index.html (skills-draft/ stays out)
 - [ ] Keep the NotebookLM app pages and their URLs where they are {#catalogue-app-pages}
-  tech: pages/privacy.html, pages/terms.html, pages/notebooklm-mcp/index.html
+  tech: pages/notebooklm-mcp/privacy.html, pages/notebooklm-mcp/terms.html, pages/notebooklm-mcp/index.html
 - [ ] Point the Pages workflow at the whole pages directory {#catalogue-workflow}
   tech: .github/workflows/pages.yml (upload path: pages/)
 
 ## decisions
 - Backfilled this map from the code and git history, not from prose. The repo's docs are the skills themselves; there is no README or roadmap, so every status was checked against a file on disk.
-- Nine components: skills/ ships, skills-draft/ and skills-reference/ are working areas, mcp/ holds the bridges, scripts/ holds the upstream check, docs/adr/ holds the one ADR.
+- Six content directories: skills/ ships, skills-draft/ is the working area, mcp/ holds the bridges, pages/ is the published site, scripts/ holds the upstream check, docs/ holds the ADRs. skills-reference/ is a reserved name with no directory on disk yet.
 - The four drafts under skills-draft/ (x11-window-triage, linux-browser-keyboard-diagnosis, x11-orphan-input-device-cleanup, simlock-setup) are tracked but unpromoted, so they stay unchecked and carry a `from: agent` line.
-- `skills-draft/feynman-research/` moved out of skills/ in this branch. The skill is written and its 25 tests pass, but the CLI it drives is still moving, so it is a draft until the CLI settles.
-- `bun run check:upstream` currently exits 0 with 21 sources: 17 ok, 3 reference moved, 1 skipped. The moved ones are `review-pr-feedback` against `t3dotgg/tstack/skills/babysit-pr/SKILL.md` and `feynman-research` against two Companion-Inc/feynman docs; the skipped one is `simlock-setup`, a bare URL. All three are role: reference, so they are reported, not failures.
+- `skills-draft/feynman-research/` moved out of skills/ in this branch. The skill is written and its 26 tests pass, but the CLI it drives is still moving, so it is a draft until the CLI settles.
+- `bun run check:upstream` currently exits 0 with 21 sources: 17 ok, 3 reference moved, 1 skipped. The moved ones are `review-pr-feedback` against `t3dotgg/tstack/skills/babysit-pr/SKILL.md` and `feynman-research` against two Companion-Inc/feynman docs; the skipped one is `simlock-setup`, whose source is a doc site URL and not a github.com blob or tree URL. All three are role: reference, so they are reported, not failures.
 - `skills/agents-md-improver/` and `skills/terminal-browser/` were retired here. The library ships `claude-md-management:claude-md-improver` and `terminal-browser`, so the replacements are already installed where they are used. This follows the precedent of commit cafba70.
-- `skills-reference/` is empty on disk and untracked; nothing depends on it yet.
+- `skills-reference/` is a reserved working-area name: no such directory exists on disk, nothing depends on it yet.
 - The `web-advisors` skill and the `pr-triage` / `setup-pr-gates` drafts were retired in commit cafba70; their replacements live in the pi-extensions repo. The branches `feat/web-advisors-skill` and `feat/repo-context` still carry them, so no component here covers them.
+- The open review findings on the drafts are recorded on the pull request, not fixed here. The owner asked for the drafts to stay in skills-draft/ in this branch, so the findings are answered and tracked against the two open promote items (#publish-skills-promote, #research-workflows-promote) and land when a draft is finished.
