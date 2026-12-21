@@ -76,8 +76,8 @@ to be edited.
 - A future MCP project that needs an OAuth app gets `pages/<project>/` beside
   `mcp/<project>/`.
 - The `github-pages` environment's allow-list must include `main` before the
-  deploy-from-main change takes effect, or the Pages run is rejected. As of
-  2026-12-22 the allow-list held only `feat/notebooklm-public-pages`.
+  deploy-from-main change takes effect, or the Pages run is rejected. It held
+  only `feat/notebooklm-public-pages` until 2026-12-22, when `main` was added.
 
 ## Alternatives considered
 
