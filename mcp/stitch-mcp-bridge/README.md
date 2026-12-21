@@ -18,7 +18,7 @@ Client registration (pi / Claude Code / Cursor):
   "mcpServers": {
     "stitch": {
       "command": "bun",
-      "args": ["run", "/home/tys203831/.local/share/stitch-mcp-bridge/src/index.ts"]
+      "args": ["run", "/absolute/path/to/stitch-mcp-bridge/src/index.ts"]
     }
   }
 }
