@@ -1,9 +1,9 @@
 # stitch-mcp-bridge
 
 A local Model Context Protocol server that gives an MCP client access to
-Google Stitch. It speaks MCP over stdio and forwards every request to
-`https://stitch.googleapis.com/mcp` over Streamable HTTP, with a Google
-OAuth bearer token attached.
+Google Stitch. It speaks MCP over stdio and forwards tool discovery and tool
+calls to `https://stitch.googleapis.com/mcp` over Streamable HTTP, with a
+Google OAuth bearer token attached.
 
 The bridge defines no tools of its own. It forwards `tools/list` and
 `tools/call` to the upstream server and passes the results back unchanged,

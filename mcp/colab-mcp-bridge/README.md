@@ -1,9 +1,9 @@
 # colab-mcp-bridge
 
 A local Model Context Protocol server that gives an MCP client access to
-Google Colab. It speaks MCP over stdio and forwards every request to
-`https://colaboratory.googleapis.com/mcp` over Streamable HTTP, with a
-Google OAuth bearer token attached.
+Google Colab. It speaks MCP over stdio and forwards tool discovery and tool
+calls to `https://colaboratory.googleapis.com/mcp` over Streamable HTTP,
+with a Google OAuth bearer token attached.
 
 The bridge defines no tools of its own. It forwards `tools/list` and
 `tools/call` to the upstream server and passes the results back unchanged,
@@ -12,6 +12,7 @@ so the tools your agent sees are the ones Google publishes.
 ## Requirements
 
 - Bun 1.4 or newer
+- `colab` and `secret-tool` on PATH
 - A Google account with access to Colab
 - A desktop session with an unlocked keyring, because the OAuth credential
   is read from the Linux Secret Service with `secret-tool`
@@ -80,8 +81,10 @@ so a session that runs longer than that starts failing with HTTP 401.
 Restart the bridge to pick up a new token.
 
 The helper refreshes an expired token itself when it is called, so a restart
-is enough. It fails only when the stored credential has no refresh token, and
-then it tells you to run `colab --auth oauth2 sessions` again.
+is enough. It fails when the stored credential has no refresh token, when the
+refresh is rejected by Google, or when the credential is missing the required
+scope. Only the first case tells you to run `colab --auth oauth2 sessions`
+again.
 
 ## See also
 
