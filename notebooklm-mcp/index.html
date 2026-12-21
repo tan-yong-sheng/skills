@@ -28,8 +28,9 @@ belong to your own Google account, on a machine you control.
 <h2>How it works</h2>
 <p>
 The bridge runs locally on your machine. It signs in to Google on your behalf
-with the OAuth scope <code>https://www.googleapis.com/auth/notebook</code>, and
-forwards MCP tool calls to Google's own NotebookLM MCP endpoint at
+with the OAuth scope <code>https://www.googleapis.com/auth/notebook</code>
+(along with identity and quota scopes), and forwards MCP tool calls to
+Google's own NotebookLM MCP endpoint at
 <code>https://notebook.googleapis.com/mcp</code>. Your notebook content travels
 between your machine and Google. It is not sent to the developer of this tool.
 </p>

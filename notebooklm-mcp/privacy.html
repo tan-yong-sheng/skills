@@ -20,12 +20,33 @@ your own credentials. The developer of this tool receives none of your data.
 
 <h2>What the tool can access</h2>
 <p>
-The tool requests one Google OAuth scope:
-<code>https://www.googleapis.com/auth/notebook</code>. With that scope, the
-tool can read and change the Google NotebookLM notebooks, sources, and
-generated content that are associated with the Google account you sign in
-with. It cannot access other Google services, other Google accounts, or
-NotebookLM notebooks that belong to someone else.
+The tool requests four Google OAuth scopes:
+</p>
+<ul>
+  <li>
+    <code>https://www.googleapis.com/auth/notebook</code> - read and change the
+    Google NotebookLM notebooks, sources, and generated content that are
+    associated with the Google account you sign in with.
+  </li>
+  <li>
+    <code>https://www.googleapis.com/auth/cloud-platform</code> - lets Google
+    attribute your API requests to a Cloud project and apply that project's
+    quota. The tool does not use it to read or change anything in that
+    project.
+  </li>
+  <li>
+    <code>openid</code> and <code>email</code> - identify your Google account
+    to the API, so the service knows which account is making the request.
+  </li>
+</ul>
+<p>
+The bridge sends every request to a single endpoint,
+<code>https://notebook.googleapis.com/mcp</code>, and does not call other Google
+APIs. The access token itself carries the permissions listed above, so any
+other program on your machine that holds that token would carry them too. The
+tool cannot reach notebooks that belong to another Google account, and it
+cannot reach NotebookLM notebooks that your account has not been given
+access to.
 </p>
 
 <h2>Where your data goes</h2>
