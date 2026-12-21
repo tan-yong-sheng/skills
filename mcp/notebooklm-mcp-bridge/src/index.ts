@@ -6,26 +6,25 @@ import {
   CallToolRequestSchema,
   ListToolsRequestSchema,
 } from "@modelcontextprotocol/sdk/types.js";
+import { accessToken, quotaProject } from "./token.ts";
 
 const CONFIG = {
   upstreamUrl: "https://notebook.googleapis.com/mcp",
-  tokenHelper:
-    process.env.NOTEBOOKLM_TOKEN_HELPER ?? `${import.meta.dir}/token.ts`,
+  // An operator can point the bridge at its own token helper. When it is set,
+  // the helper owns the headers; otherwise the keyring-backed helper is used.
+  tokenHelper: process.env.NOTEBOOKLM_TOKEN_HELPER,
 };
 
 function log(message: string) {
   console.error(`[notebooklm-mcp-bridge] ${message}`);
 }
 
-async function getAuthHeaders(): Promise<Record<string, string>> {
-  const child = Bun.spawn(
-    [process.execPath, CONFIG.tokenHelper, "--header"],
-    {
-      env: process.env,
-      stdout: "pipe",
-      stderr: "pipe",
-    },
-  );
+async function helperHeaders(helper: string): Promise<Record<string, string>> {
+  const child = Bun.spawn([process.execPath, helper, "--header"], {
+    env: process.env,
+    stdout: "pipe",
+    stderr: "pipe",
+  });
 
   const [stdout, stderr, exitCode] = await Promise.all([
     new Response(child.stdout).text(),
@@ -54,15 +53,43 @@ async function getAuthHeaders(): Promise<Record<string, string>> {
   return headers;
 }
 
+// A Google access token lives about an hour, so the Authorization header is
+// minted per upstream request instead of once per process.
+async function authorizedInit(init?: RequestInit): Promise<RequestInit> {
+  const headers = new Headers(init?.headers);
+
+  if (CONFIG.tokenHelper) {
+    for (const [name, value] of Object.entries(
+      await helperHeaders(CONFIG.tokenHelper),
+    )) {
+      headers.set(name, value);
+    }
+  } else {
+    headers.set("Authorization", `Bearer ${await accessToken()}`);
+  }
+
+  return { ...init, headers };
+}
+
 async function main() {
-  const authHeaders = await getAuthHeaders();
+  const headers: Record<string, string> = {};
+
+  // A configured helper owns its own headers, quota project included.
+  if (!CONFIG.tokenHelper) {
+    const project = await quotaProject();
+
+    if (project) {
+      headers["x-goog-user-project"] = project;
+    }
+  }
 
   const upstreamTransport = new StreamableHTTPClientTransport(
     new URL(CONFIG.upstreamUrl),
     {
       requestInit: {
-        headers: authHeaders,
+        headers,
       },
+      fetch: async (url, init) => fetch(url, await authorizedInit(init)),
     },
   );
 

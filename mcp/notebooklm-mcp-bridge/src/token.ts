@@ -255,7 +255,19 @@ function isExpired(credentials: OAuthCredentials): boolean {
   return expiry <= Date.now() + 60_000;
 }
 
+let refreshInFlight: Promise<OAuthCredentials> | undefined;
+
 async function refresh(
+  credentials: OAuthCredentials,
+): Promise<OAuthCredentials> {
+  refreshInFlight ??= requestRefresh(credentials).finally(() => {
+    refreshInFlight = undefined;
+  });
+
+  return await refreshInFlight;
+}
+
+async function requestRefresh(
   credentials: OAuthCredentials,
 ): Promise<OAuthCredentials> {
   if (!credentials.refresh_token || !credentials.client_id) {
@@ -282,7 +294,33 @@ async function refresh(
   });
 
   if (!response.ok) {
-    throw new Error(`OAuth refresh failed with HTTP ${response.status}.`);
+    const detail = await response.text().catch(() => "");
+    let errorCode = "";
+    let errorDescription = "";
+
+    try {
+      const parsed = JSON.parse(detail) as {
+        error?: string;
+        error_description?: string;
+      };
+      errorCode = parsed.error ?? "";
+      errorDescription = parsed.error_description ?? "";
+    } catch {
+      // Non-JSON error body; fall back to the status code only.
+    }
+
+    const parts = [`OAuth refresh failed with HTTP ${response.status}`];
+    const reason = errorDescription || errorCode;
+
+    if (reason) {
+      parts.push(`- ${reason}`);
+    }
+
+    if (errorCode === "invalid_grant") {
+      parts.push("Run: bun run src/token.ts --login");
+    }
+
+    throw new Error(parts.join(" "));
   }
 
   const result = (await response.json()) as {
@@ -308,7 +346,7 @@ async function refresh(
   return refreshed;
 }
 
-async function accessToken(): Promise<string> {
+export async function accessToken(): Promise<string> {
   let credentials = await readKeyring();
 
   if (!credentials.scopes?.includes(REQUIRED_SCOPE)) {
@@ -328,7 +366,7 @@ async function accessToken(): Promise<string> {
   return credentials.access_token;
 }
 
-async function quotaProject(): Promise<string> {
+export async function quotaProject(): Promise<string> {
   const configured = process.env.GOOGLE_CLOUD_PROJECT?.trim();
 
   if (configured) {
@@ -385,6 +423,8 @@ async function main(): Promise<void> {
   process.stdout.write(JSON.stringify(headers));
 }
 
-main().catch((error: unknown) => {
-  fail(error instanceof Error ? error.message : String(error));
-});
+if (import.meta.main) {
+  main().catch((error: unknown) => {
+    fail(error instanceof Error ? error.message : String(error));
+  });
+}
