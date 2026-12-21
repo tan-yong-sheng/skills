@@ -1,0 +1,100 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Privacy Policy - NotebookLM MCP</title>
+<meta name="description" content="How NotebookLM MCP handles your Google NotebookLM data: it runs locally, sends nothing to the developer, and stores OAuth credentials in your operating system keyring.">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<main>
+<h1>Privacy Policy</h1>
+<p class="muted">NotebookLM MCP - last updated: 2026-12-21</p>
+
+<h2>Summary</h2>
+<p>
+NotebookLM MCP runs on your own machine and acts on your Google account using
+your own credentials. The developer of this tool receives none of your data.
+</p>
+
+<h2>What the tool can access</h2>
+<p>
+The tool requests one Google OAuth scope:
+<code>https://www.googleapis.com/auth/notebook</code>. With that scope, the
+tool can read and change the Google NotebookLM notebooks, sources, and
+generated content that are associated with the Google account you sign in
+with. It cannot access other Google services, other Google accounts, or
+NotebookLM notebooks that belong to someone else.
+</p>
+
+<h2>Where your data goes</h2>
+<ul>
+<li>
+  <strong>Google.</strong> Notebook and source content is sent to Google's
+  NotebookLM service, and returned to your machine over Google's API. That
+  processing is governed by Google's own terms and privacy policies.
+</li>
+<li>
+  <strong>Your machine.</strong> The bridge process, your MCP client, and your
+  browser or terminal handle the data locally.
+</li>
+<li>
+  <strong>The developer.</strong> Nothing. The developer of this tool runs no
+  server, receives no telemetry, and has no access to your notebooks or your
+  credentials.
+</li>
+</ul>
+
+<h2>What is stored on your machine</h2>
+<ul>
+<li>
+  OAuth client credentials and the OAuth refresh token are stored in your
+  operating system keyring (Secret Service on Linux, Keychain on macOS),
+  under the service name <code>google-notebooklm-cli</code>.
+</li>
+<li>
+  The bridge source code and its local configuration files are stored in your
+  local directories.
+</li>
+</ul>
+<p>
+You can delete the stored credentials at any time by removing that keyring
+entry, and revoke the tool's access at any time from your Google account
+security settings.
+</p>
+
+<h2>What is not collected</h2>
+<p>
+The tool contains no analytics, no telemetry, no cookies, no tracking pixels,
+and no third-party advertising or analytics scripts. This website is a static
+page: it sets no cookies and runs no scripts.
+</p>
+
+<h2>This website</h2>
+<p>
+These pages are served as static files by GitHub Pages. Like any web server,
+GitHub may keep standard server logs (such as IP address, user agent, and
+requested path) for security and abuse prevention. GitHub's handling of that
+data is described in the GitHub Privacy Statement.
+</p>
+
+<h2>Children</h2>
+<p>
+This tool is a developer utility and is not directed at children under 13 or
+any equivalent age in your jurisdiction.
+</p>
+
+<h2>Changes to this policy</h2>
+<p>
+If the policy changes, the "last updated" date above changes and the new
+version is published at this same address.
+</p>
+
+<h2>Contact</h2>
+<p>
+Questions about this policy: <a href="https://github.com/tan-yong-sheng">https://github.com/tan-yong-sheng</a>
+</p>
+</main>
+</body>
+</html>

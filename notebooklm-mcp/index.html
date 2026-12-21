@@ -1,0 +1,58 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>NotebookLM MCP</title>
+<meta name="description" content="NotebookLM MCP is a local Model Context Protocol bridge that lets an AI assistant work with your own Google NotebookLM notebooks, using your own Google account.">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<main>
+<h1>NotebookLM MCP</h1>
+
+<p class="lead">
+NotebookLM MCP is a Model Context Protocol (MCP) bridge for Google NotebookLM.
+It lets an AI assistant list, read, and manage the NotebookLM notebooks that
+belong to your own Google account, on a machine you control.
+</p>
+
+<h2>What it does</h2>
+<ul>
+<li>Lists the NotebookLM notebooks available to the signed-in Google account.</li>
+<li>Opens a notebook and reads its sources and generated content.</li>
+<li>Creates notebooks and adds or updates sources.</li>
+<li>Exposes those operations to any MCP client as standard MCP tools.</li>
+</ul>
+
+<h2>How it works</h2>
+<p>
+The bridge runs locally on your machine. It signs in to Google on your behalf
+with the OAuth scope <code>https://www.googleapis.com/auth/notebook</code>, and
+forwards MCP tool calls to Google's own NotebookLM MCP endpoint at
+<code>https://notebook.googleapis.com/mcp</code>. Your notebook content travels
+between your machine and Google. It is not sent to the developer of this tool.
+</p>
+<p>
+The OAuth credentials used by the bridge are kept in your operating system
+keyring on your own machine, not on a server.
+</p>
+
+<h2>Not affiliated with Google</h2>
+<p>
+This is an independent tool. It is not affiliated with, endorsed by, or
+supported by Google. NotebookLM and Google NotebookLM API are trademarks of
+Google LLC.
+</p>
+
+<h2>Links</h2>
+<ul>
+<li><a href="privacy.html">Privacy Policy</a></li>
+<li><a href="terms.html">Terms of Service</a></li>
+<li><a href="https://github.com/tan-yong-sheng">Contact</a></li>
+</ul>
+
+<p class="muted">Last updated: 2026-12-21</p>
+</main>
+</body>
+</html>
