@@ -115,11 +115,11 @@ tech: terminal-browser (the library ships the replacement; skills/terminal-brows
 files: [pages/**, .github/workflows/pages.yml]
 links: [publish-skills, mcp-bridges]
 tech: pages/index.html, pages/styles.css, pages/notebooklm-mcp/index.html
-- [ ] List the shipped skills and the bridges on the public page {#catalogue-index}
+- [x] List the shipped skills and the bridges on the public page {#catalogue-index}
   tech: pages/index.html (skills-draft/ stays out)
-- [ ] Keep the NotebookLM app pages and their URLs where they are {#catalogue-app-pages}
-  tech: pages/notebooklm-mcp/privacy.html, pages/notebooklm-mcp/terms.html, pages/notebooklm-mcp/index.html
-- [ ] Point the Pages workflow at the whole pages directory {#catalogue-workflow}
+- [x] Move the NotebookLM app page under the catalogue and record the URLs that moved {#catalogue-app-pages}
+  tech: pages/notebooklm-mcp/index.html, pages/privacy.html, pages/terms.html, docs/notebooklm-mcp-pages.md
+- [x] Point the Pages workflow at the whole pages directory {#catalogue-workflow}
   tech: .github/workflows/pages.yml (upload path: pages/)
 
 ## decisions
@@ -132,3 +132,4 @@ tech: pages/index.html, pages/styles.css, pages/notebooklm-mcp/index.html
 - `skills-reference/` is a reserved working-area name: no such directory exists on disk, nothing depends on it yet.
 - The `web-advisors` skill and the `pr-triage` / `setup-pr-gates` drafts were retired in commit cafba70; their replacements live in the pi-extensions repo. The branches `feat/web-advisors-skill` and `feat/repo-context` still carry them, so no component here covers them.
 - The open review findings on the drafts are recorded on the pull request, not fixed here. The owner asked for the drafts to stay in skills-draft/ in this branch, so the findings are answered and tracked against the two open promote items (#publish-skills-promote, #research-workflows-promote) and land when a draft is finished.
+- The site root is now the catalogue (`pages/index.html`), so the NotebookLM MCP home page moved to `https://tan-yong-sheng.github.io/skills/notebooklm-mcp/`. The privacy policy and terms of service kept their URLs. See `docs/adr/0003-catalogue-site.md`.
