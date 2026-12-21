@@ -45,6 +45,14 @@ internally, it moves.
 - Each skill is one job. If a skill is growing sections that another repo
   owns, move them rather than copying them.
 
+## Public pages
+
+`notebooklm-mcp/` holds the public pages for the NotebookLM MCP OAuth app:
+home page, privacy policy, terms of service. GitHub Pages serves that folder
+at the repository root. These pages are published content - no secrets, no
+placeholder text, and the policy text must stay honest about what the tool
+does.
+
 ## Skill frontmatter
 
 Every `SKILL.md` carries a `metadata` block. Beyond `version`, it records
