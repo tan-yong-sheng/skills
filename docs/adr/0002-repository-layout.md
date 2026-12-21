@@ -1,0 +1,106 @@
+# ADR 0002: Repository layout
+
+Status: accepted (2026-12-22)
+
+## Context
+
+The repository holds four kinds of content, and for a while they did not sit
+in four places:
+
+- skills that ship to users (`skills/`)
+- skills still being written (`skills-draft/`, `skills-reference/`)
+- Model Context Protocol servers (`mcp/`)
+- a published static site (the NotebookLM MCP OAuth pages)
+
+The first three already followed one-directory-per-kind: `skills/`,
+`skills-draft/` and `skills-reference/` were three directories for three
+related jobs. The public pages were not. They were added on 2026-12-21 in
+commit `0850134` ("Add public pages for the NotebookLM MCP OAuth app") as a
+top-level `notebooklm-mcp/` directory.
+
+Two problems followed. The directory name read like a project but held
+something else - a site - and it sat one directory away from
+`mcp/notebooklm-mcp-bridge/`, the server that gives the site its meaning.
+Scanning the top level could not tell which of the two was the code.
+
+The move was not forced by a tool. `actions/upload-pages-artifact` publishes
+the *contents* of its `path:` input at the site root, so the live URLs depend
+on the workflow setting, not on where the folder sits in the tree. The layout
+could be fixed without touching a single URL.
+
+## Decision
+
+The top level is a fixed set of directories, one per kind of content:
+
+| Directory | Holds |
+|---|---|
+| `skills/` | skills that ship |
+| `skills-draft/` | skills being written |
+| `skills-reference/` | material skills are written against |
+| `mcp/` | MCP servers, one bun package each |
+| `pages/` | published static sites, one folder each |
+| `docs/` | decision records and documentation |
+| `scripts/` | repository tooling |
+
+A new MCP project goes under `mcp/<project>/`. A new skill goes under
+`skills/<skill>/`. A published site goes under `pages/<project>/`.
+
+The NotebookLM MCP public pages move from `notebooklm-mcp/` to
+`pages/notebooklm-mcp/`, and the Pages workflow's `path:` moves with them.
+
+## Why the pages live in `pages/` and not beside the bridge
+
+The pages are a published artifact with their own audience: Google's OAuth
+consent screen reads them from a domain the developer controls. They are not
+part of the bridge's runtime, and the bridge does not read them.
+
+Every directory under `mcp/` is a bun package holding one server's source. A
+published site nested inside that source tree would sit inside the thing it
+documents, and any archive of the package directory would carry it along.
+
+## Why the live URLs do not change
+
+`actions/upload-pages-artifact` with `path: X` publishes the contents of `X`
+as the site root. Moving the folder changes where the files live in git; the
+workflow's `path:` still points at the leaf folder that holds `index.html`,
+so `https://tan-yong-sheng.github.io/skills/` and the `privacy.html` and
+`terms.html` paths stay the same. No link on the OAuth consent screen needs
+to be edited.
+
+## Consequences
+
+- The published URLs are unchanged.
+- `AGENTS.md` carries the rule, so agents place new projects without asking.
+- A future MCP project that needs an OAuth app gets `pages/<project>/` beside
+  `mcp/<project>/`.
+- The `github-pages` environment currently allows only
+  `feat/notebooklm-public-pages` to deploy. `main` must be added to that
+  allow-list before the deploy-from-main change takes effect, or the Pages
+  run is rejected.
+
+## Alternatives considered
+
+### Keep `notebooklm-mcp/` at the repository root
+
+Rejected: it was the only top-level directory whose name read like a project
+but held something else, and that ambiguity is what prompted this record.
+
+### Move the pages into `mcp/notebooklm-mcp-bridge/`
+
+Rejected: that directory is a bun package holding one server's source. The
+pages are a separate published artifact, and any archive of the package
+directory would carry them along with the code.
+
+### Move the pages into `mcp/notebooklm-mcp/`
+
+Rejected: it would create two top-level directories for one project, which is
+the ambiguity this decision removes.
+
+### Put the pages in their own repository
+
+Rejected: one repository, one Pages site, one authorised OAuth domain.
+
+### Serve the whole repository root from Pages
+
+Rejected: the root is the skills library. The site is the public face of one
+MCP project, not of the repo.

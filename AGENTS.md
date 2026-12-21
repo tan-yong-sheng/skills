@@ -44,14 +44,19 @@ internally, it moves.
   `skills/` ships.
 - Each skill is one job. If a skill is growing sections that another repo
   owns, move them rather than copying them.
+- The top level is a fixed set of directories, one per kind of content:
+  `skills/`, `skills-draft/`, `skills-reference/`, `mcp/`, `pages/`, `docs/`,
+  `scripts/`. An MCP project goes under `mcp/`, a skill under `skills/`, a
+  published static site under `pages/`. See
+  `docs/adr/0002-repository-layout.md`.
 
 ## Public pages
 
-`notebooklm-mcp/` holds the public pages for the NotebookLM MCP OAuth app:
-home page, privacy policy, terms of service. GitHub Pages serves that folder
-at the repository root. These pages are published content - no secrets, no
-placeholder text, and the policy text must stay honest about what the tool
-does.
+`pages/notebooklm-mcp/` holds the public pages for the NotebookLM MCP OAuth
+app: home page, privacy policy, terms of service. GitHub Pages serves the
+contents of that folder at the site root. These pages are published content -
+no secrets, no placeholder text, and the policy text must stay honest about
+what the tool does.
 
 ## Skill frontmatter
 
