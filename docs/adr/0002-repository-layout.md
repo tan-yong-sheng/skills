@@ -4,19 +4,18 @@ Status: accepted (2026-12-22)
 
 ## Context
 
-The repository holds several kinds of content, and the ones added most
-recently did not sit in matching places:
+The repository holds several kinds of content:
 
 - skills that ship to users (`skills/`)
 - skills still being written (`skills-draft/`)
 - Model Context Protocol servers (`mcp/`)
 - a published static site (the NotebookLM MCP OAuth pages)
+- decision records and documentation (`docs/`)
+- repository tooling (`scripts/`)
 
-The skills and MCP directories already followed one directory per kind:
-`skills/` and `skills-draft/` were two directories for two related jobs, and
-`mcp/` held the servers. The public pages were not. They were added on
-2026-12-21 in commit `0850134` ("Add public pages for the NotebookLM MCP
-OAuth app") as a top-level `notebooklm-mcp/` directory.
+The skills and MCP directories already sat one per kind. The public pages did
+not. They were added on 2026-12-21 in commit `0850134` ("Add public pages for
+the NotebookLM MCP OAuth app") as a top-level `notebooklm-mcp/` directory.
 
 Two problems followed. The directory name read like a project but held
 something else - a site - and it sat one directory away from
@@ -95,8 +94,9 @@ directory would carry them along with the code.
 
 ### Move the pages into `mcp/notebooklm-mcp/`
 
-Rejected: it would create two top-level directories for one project, which is
-the ambiguity this decision removes.
+Rejected: it would split one project across two sibling directories under
+`mcp/` - the server and the site that documents it - which is the same
+ambiguity this decision removes, one level down.
 
 ### Put the pages in their own repository
 
