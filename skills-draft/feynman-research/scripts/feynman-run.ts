@@ -439,6 +439,15 @@ if (REVIEW_AFTER.has(options.workflow) && !options.noReview) {
   );
   for (const path of review.contract.present) console.log(path);
   if (review.contract.met) {
+    // The review wrote its files but the process itself failed. The main run
+    // treats that as partial (exit 5), so the review pass does too. A review
+    // that timed out after writing its files keeps the main run's policy of
+    // accepting a met contract.
+    if (review.failed && !review.timedOut) {
+      console.error("[feynman-run] the review pass wrote its artifacts but exited non-zero");
+      console.error("[feynman-run] PARTIAL: the main contract was met, the review pass did not complete.");
+      process.exit(5);
+    }
     const reportSlug = review.contract.slug ?? options.slug;
     const reportPath = join(reviewDir, "outputs", `${reportSlug}-review.md`);
     console.error(`[feynman-run] review contract met: ${reportPath}`);

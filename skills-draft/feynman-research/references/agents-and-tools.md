@@ -93,7 +93,9 @@ reporting - `scripts/feynman-run` does this and exits non-zero.
 
 Exit 5 also covers the case where the main contract was met but the review
 pass did not complete: the report exists, the second pair of eyes did not
-happen, and the caller needs to know that.
+happen, and the caller needs to know that. The review pass counts as
+incomplete when it missed its contract, or when it wrote its files and then
+exited non-zero.
 
 Exit 5 is the one worth understanding. A run that got halfway leaves the
 plan and the drafts on disk and no final report. Treating that as a plain
@@ -174,7 +176,9 @@ consequences:
   disk, resolving the slug from them. `scripts/contract.ts` does this.
   `bun test scripts/contract.test.ts` verifies the artifact map against
   Feynman's own prompt templates, so a wrong path fails a test rather than a
-  run.
+  run - but only where Feynman is installed, because the templates are read
+  from the local install. Without that install the test is skipped and the
+  map goes unchecked.
 
 `scripts/feynman-run` also states the slug in the prompt, which makes the
 requested one authoritative most of the time - but a model can still derive

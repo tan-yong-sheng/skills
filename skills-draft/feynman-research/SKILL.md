@@ -2,9 +2,9 @@
 name: feynman-research
 description: Run a source-heavy research workflow through the Feynman CLI (deepresearch, lit, audit, review, replicate, recipe, compare, draft, autoresearch). Use when the user asks for deep research, a literature review, a paper-vs-code audit, a research critique, a replication plan, an ML training recipe, a source comparison, a paper-style draft, or a bounded experiment loop. Returns cited artifacts under outputs/ and papers/ with a provenance sidecar.
 metadata:
-  version: 0.2.0
+  version: 0.2.1
   created: "2026-12-13"
-  updated: "2026-12-13"
+  updated: "2026-12-22"
   credits:
     skill: deep-research
     author: Companion-Inc
@@ -100,10 +100,12 @@ and checks the artifact contract on disk:
 - **Exit 0 means the contract was met.** Exit 1 means the model finished the
   work without writing any of the files; exit 3 means feynman itself failed;
   exit 4 is a timeout with nothing on disk; exit 5 is **partial** - the run
-  left usable work behind but did not finish. Exit 5 has two causes: some
-  required artifacts exist but the contract is not met, or the main contract
-  passed and the review pass itself did not complete. Either way the run needs
-  a second pass, not a restart from nothing.
+  left usable work behind but did not finish. Exit 5 has three causes: some
+  required artifacts exist but the contract is not met; feynman exited
+  non-zero after writing artifacts, so the run stopped before the review
+  pass; or the main contract passed but the review pass itself did not
+  complete. Either way the run needs a second pass, not a restart from
+  nothing.
 
 Other flags: `--model <provider/model>`, `--thinking <level>`,
 `--timeout <seconds>` (defaults per workflow, see below), `--workspace <dir>`,
@@ -122,7 +124,8 @@ produced. The in-run verifier is not enough on its own - it reported "PASS
 WITH NOTES" on a report that carried a fabricated example. `--no-review` skips
 the second pass. The run's exit code does not change when the review finds
 problems: a finding is something to report, not a failure. When the review
-pass itself does not complete, the run exits 5 - the main contract passed,
+pass itself does not complete - it missed its contract, or it wrote its files
+and then exited non-zero - the run exits 5 - the main contract passed,
 and only the second pass has to be re-run.
 
 **Sessions.** Each topic gets its own session store at
