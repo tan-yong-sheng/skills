@@ -1,8 +1,9 @@
 # MCP bridges
 
 Three local Model Context Protocol servers live in this directory. Each one
-speaks MCP over stdio to your agent and forwards every request to a remote
-Google MCP server over Streamable HTTP, with an OAuth bearer token attached.
+speaks MCP over stdio to your agent and forwards tool discovery and tool
+calls to a remote Google MCP server over Streamable HTTP, with an OAuth
+bearer token attached.
 
 | Bridge | Upstream server | Token comes from |
 |---|---|---|
@@ -55,8 +56,8 @@ this.
 credential object out of the keyring with `secret-tool lookup`. The desktop
 session has to be unlocked and a keyring daemon has to be running.
 
-The bridges never write a token to disk. The Colab and NotebookLM helpers
-read one that another tool put there.
+The Colab helper reads a credential another tool put there. The NotebookLM
+helper writes and refreshes its own credential in the keyring.
 
 ## Token lifetime
 
@@ -73,24 +74,31 @@ new token.
 
 ## Quota project
 
-Every bridge sends the quota project as `x-goog-user-project`, so Google
-bills the call to the project you meant. Set `GOOGLE_CLOUD_PROJECT` to pin
-it. When the variable is unset the helper falls back to `gcloud config
-get-value project`, and sends no header when that is unset too.
+The built-in token helpers send the quota project as `x-goog-user-project`,
+so Google bills the call to the project you meant. Set `GOOGLE_CLOUD_PROJECT`
+to pin it. When the variable is unset the built-in helper falls back to
+`gcloud config get-value project`, and sends no header when that is unset
+too. A configured replacement helper owns its own headers: the bridge passes
+them through unchanged, so a replacement that replaces the built-in helper
+has to send `x-goog-user-project` itself for the call to be billed to a quota
+project.
 
 ## Environment variables
 
 | Variable | Used by | Meaning |
 |---|---|---|
-| `GOOGLE_CLOUD_PROJECT` | all three | quota project sent as `x-goog-user-project` |
+| `GOOGLE_CLOUD_PROJECT` | all three | quota project the built-in helper sends as `x-goog-user-project` |
 | `COLAB_TOKEN_HELPER` | colab | path to a replacement token helper |
 | `STITCH_TOKEN_HELPER` | stitch | path to a replacement token helper |
 | `NOTEBOOKLM_TOKEN_HELPER` | notebooklm | path to a replacement token helper |
 | `STITCH_MCP_URL` | stitch | upstream server URL |
 
-A replacement token helper is a script that prints the access token, or
-prints a JSON object of headers when it is called with `--header`. The bridge
-runs it with the current runtime and checks the output before it trusts it.
+A replacement token helper is a script that prints a JSON object of headers,
+including `Authorization: Bearer <token>`, when it is called with `--header`.
+The bridge always passes that flag, runs the helper with the current runtime,
+and checks the output before it trusts it. A helper that prints only a bare
+token fails at startup. A replacement helper also owns the quota project
+header, because the bridge forwards the helper's headers unchanged.
 
 ## Setup per bridge
 
@@ -101,6 +109,8 @@ The NotebookLM bridge has no README of its own. It sets itself up in two
 steps, both of which write to the keyring under the service name in
 `notebooklm-mcp-bridge/src/token.ts`:
 
+Run both from the repository root:
+
 ```bash
 # 1. the OAuth client of the app, stored under username client_json.
 #    The file has to hold the client under an "installed" key.
@@ -108,7 +118,7 @@ secret-tool store --label="NotebookLM MCP OAuth client" \
   service google-notebooklm-cli username client_json < client.json
 
 # 2. the user token, stored under username oauth_token
-bun run src/token.ts --login
+bun run mcp/notebooklm-mcp-bridge/src/token.ts --login
 ```
 
 Step 2 opens a browser to grant consent. The public pages for the app are

@@ -7,9 +7,11 @@ tool. Output paths are relative to the run's `--cwd`.
 
 - **Takes**: a topic. Add "show me the plan first" to review before searching.
 - **Writes**: `outputs/.plans/<slug>.md`, `outputs/.drafts/<slug>-draft.md`,
-  `outputs/.drafts/<slug>-cited.md`, `outputs/.drafts/<slug>-revised.md`
-  (only when review fixes need a rewrite), the final `outputs/<slug>.md`
-  (or `papers/<slug>.md`), and `<slug>.provenance.md` next to it.
+  `outputs/.drafts/<slug>-cited.md`, `outputs/.drafts/<slug>-verification.md`,
+  `outputs/.drafts/<slug>-research-direct.md` (direct-search mode only),
+  `outputs/.drafts/<slug>-revised.md` (only when review fixes need a rewrite),
+  the final `outputs/<slug>.md` (or `papers/<slug>.md`), and
+  `<slug>.provenance.md` next to it.
 - **Pipeline**: plan -> scale decision (direct search, or 2-6 researcher
   agents) -> gather -> draft -> cite (verifier) -> review (reviewer) -> deliver.
   In direct-search runs the lead agent cites and reviews itself.
@@ -30,8 +32,8 @@ tool. Output paths are relative to the run's `--cwd`.
 - **Takes**: a topic, lab, PI, or author. Biomedical questions work best
   framed as PICO/PICOS; the researcher agent then searches PubMed first and
   Europe PMC for open-access full text.
-- **Writes**: `outputs/<slug>.md`, `outputs/<slug>.provenance.md`. For a lab
-  or author it also writes `notes/<slug>-publications.md` (publication log
+- **Writes**: `outputs/.plans/<slug>.md`, `outputs/<slug>.md`,
+  `outputs/<slug>.provenance.md`. For a lab or author it also writes `notes/<slug>-publications.md` (publication log
   with titles, years, venues, URLs/DOIs, and gaps).
 - **Shape**: findings split into consensus, disagreements, open questions.
   Wide sweeps delegate to researcher agents; narrow topics are searched directly.

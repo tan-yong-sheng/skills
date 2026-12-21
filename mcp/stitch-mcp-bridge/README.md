@@ -1,9 +1,9 @@
 # stitch-mcp-bridge
 
 A local Model Context Protocol server that gives an MCP client access to
-Google Stitch. It speaks MCP over stdio and forwards every request to
-`https://stitch.googleapis.com/mcp` over Streamable HTTP, with a Google
-OAuth bearer token attached.
+Google Stitch. It speaks MCP over stdio and forwards tool discovery and tool
+calls to `https://stitch.googleapis.com/mcp` over Streamable HTTP, with a
+Google OAuth bearer token attached.
 
 The bridge defines no tools of its own. It forwards `tools/list` and
 `tools/call` to the upstream server and passes the results back unchanged,
@@ -64,7 +64,10 @@ ready. stdout carries the MCP protocol.
 |---|---|
 | `STITCH_MCP_URL` | upstream server URL. Defaults to `https://stitch.googleapis.com/mcp`. |
 | `STITCH_TOKEN_HELPER` | path to a replacement token helper. Defaults to `src/token.ts`. |
-| `GOOGLE_CLOUD_PROJECT` | quota project sent as `x-goog-user-project`. Falls back to `gcloud config get-value project`. |
+| `GOOGLE_CLOUD_PROJECT` | quota project the built-in helper sends as `x-goog-user-project`. Falls back to `gcloud config get-value project`. |
+
+A replacement token helper sends its own headers, quota project included,
+because the bridge forwards the helper's headers unchanged.
 
 ## Token lifetime
 
