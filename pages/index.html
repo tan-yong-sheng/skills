@@ -4,10 +4,10 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Agent skills and MCP bridges | tan-yong-sheng</title>
-<meta name="description" content="Six agent skills and three MCP bridges for Google Colab, Google Stitch and Google NotebookLM. Install any of them with one command.">
+<meta name="description" content="Six agent skills and three MCP bridges for Google Colab, Google Stitch and Google NotebookLM. Every skill installs with one command.">
 <meta property="og:type" content="website">
 <meta property="og:title" content="Agent skills and MCP bridges | tan-yong-sheng">
-<meta property="og:description" content="Six agent skills and three MCP bridges for Google Colab, Google Stitch and Google NotebookLM. Install any of them with one command.">
+<meta property="og:description" content="Six agent skills and three MCP bridges for Google Colab, Google Stitch and Google NotebookLM. Every skill installs with one command.">
 <meta property="og:url" content="https://tan-yong-sheng.github.io/skills/">
 <link rel="stylesheet" href="styles.css">
 </head>
@@ -25,10 +25,10 @@
 
   <section class="hero">
     <h1>Agent skills and MCP bridges in one repository</h1>
-    <p class="lead">A skill is a markdown file your agent reads to do one job well. A bridge is a small local server that puts a Google service behind any MCP client. Both install with one command, and both stay editable in your project after that.</p>
+    <p class="lead">A skill is a markdown file your agent reads to do one job well. A bridge is a small local server that puts a Google service behind any MCP client. Every skill installs with one command and stays editable in your project after that. A bridge takes its own setup: an install, your Google credentials, and an entry in your MCP config. The Setup links below cover each one.</p>
     <div class="panel">
-      <p class="panel-command">npx skills@latest add tan-yong-sheng/skills</p>
-      <p class="panel-note">Installs every skill into the current project as editable files. Run <code>npx skills update</code> to pull newer versions. Add <code>-a claude-code</code> to pick the agent, or <code>-g</code> to install for your user account instead.</p>
+      <p class="panel-command">npx skills@latest add tan-yong-sheng/skills -s '*'</p>
+      <p class="panel-note">Installs every skill listed below into the current project as editable files. Run <code>npx skills update</code> to pull newer versions. It asks which agent to install for when it finds more than one: add <code>-a claude-code</code> to name it, or <code>-g</code> to install for your user account instead.</p>
     </div>
   </section>
 

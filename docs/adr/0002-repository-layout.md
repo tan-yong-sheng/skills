@@ -56,7 +56,10 @@ of the fixed set until one does.
 A new MCP project goes under `mcp/<project>/`. A new skill goes under
 `skills/<skill>/`. A published site goes under `pages/<project>/`. The
 catalogue is the exception: it is `pages/index.html`, at the root, because it
-is the home page of the site.
+is the home page of the site. The privacy and terms pages are a second
+exception: they sit at `pages/` root (`pages/privacy.html`,
+`pages/terms.html`) so a policy is never nested under the app it describes;
+see [ADR 0003](0003-catalogue-site.md).
 
 The NotebookLM MCP public pages move from `notebooklm-mcp/` to
 `pages/notebooklm-mcp/`, and the Pages workflow's `path:` moves with them.
@@ -88,8 +91,8 @@ The privacy policy and terms of service paths are unchanged.
 
 ## Consequences
 
-- The published URLs are unchanged. (Amended by ADR 0003: the NotebookLM MCP
-  home page moved to `.../skills/notebooklm-mcp/`.)
+- The published URLs are unchanged, with one exception: the NotebookLM MCP home
+  page moved to `.../skills/notebooklm-mcp/` (ADR 0003).
 - `AGENTS.md` carries the rule, so agents place new projects without asking.
 - A future MCP project that needs an OAuth app gets `pages/<project>/` beside
   `mcp/<project>/`.

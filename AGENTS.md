@@ -59,8 +59,9 @@ keeps its own page at `pages/notebooklm-mcp/index.html`, and its privacy
 policy and terms of service sit at `pages/privacy.html` and
 `pages/terms.html`. GitHub Pages publishes the whole `pages/` directory at
 the site root. These pages are published content - no secrets, no placeholder
-text, and the policy text must stay honest about what the tool does. Only
-`skills/` is listed; `skills-draft/` is not published. See
+text, and the policy text must stay honest about what the tool does. The
+catalogue lists the skills in `skills/` and the bridges in `mcp/`;
+`skills-draft/` is not listed. See
 `docs/adr/0003-catalogue-site.md`.
 
 ## Skill frontmatter
