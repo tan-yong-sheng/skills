@@ -40,15 +40,15 @@ internally, it moves.
 
 ## Rules
 
-- `skills-reference/` and `skills-draft/` are working areas. Only
-  `skills/` ships.
+- `skills-draft/` is a working area. Only `skills/` ships.
+  `skills-reference/` is a reserved working-area name; no such directory
+  exists yet.
 - Each skill is one job. If a skill is growing sections that another repo
   owns, move them rather than copying them.
 - The top level is a fixed set of directories, one per kind of content:
-  `skills/`, `skills-draft/`, `skills-reference/`, `mcp/`, `pages/`, `docs/`,
-  `scripts/`. An MCP project goes under `mcp/`, a skill under `skills/`, a
-  published static site under `pages/`. See
-  `docs/adr/0002-repository-layout.md`.
+  `skills/`, `skills-draft/`, `mcp/`, `pages/`, `docs/`, `scripts/`. An MCP
+  project goes under `mcp/`, a skill under `skills/`, a published static site
+  under `pages/`. See `docs/adr/0002-repository-layout.md`.
 
 ## Public pages
 

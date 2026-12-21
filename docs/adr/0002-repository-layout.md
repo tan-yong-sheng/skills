@@ -4,19 +4,19 @@ Status: accepted (2026-12-22)
 
 ## Context
 
-The repository holds four kinds of content, and for a while they did not sit
-in four places:
+The repository holds several kinds of content, and the ones added most
+recently did not sit in matching places:
 
 - skills that ship to users (`skills/`)
-- skills still being written (`skills-draft/`, `skills-reference/`)
+- skills still being written (`skills-draft/`)
 - Model Context Protocol servers (`mcp/`)
 - a published static site (the NotebookLM MCP OAuth pages)
 
-The first three already followed one-directory-per-kind: `skills/`,
-`skills-draft/` and `skills-reference/` were three directories for three
-related jobs. The public pages were not. They were added on 2026-12-21 in
-commit `0850134` ("Add public pages for the NotebookLM MCP OAuth app") as a
-top-level `notebooklm-mcp/` directory.
+The skills and MCP directories already followed one directory per kind:
+`skills/` and `skills-draft/` were two directories for two related jobs, and
+`mcp/` held the servers. The public pages were not. They were added on
+2026-12-21 in commit `0850134` ("Add public pages for the NotebookLM MCP
+OAuth app") as a top-level `notebooklm-mcp/` directory.
 
 Two problems followed. The directory name read like a project but held
 something else - a site - and it sat one directory away from
@@ -36,11 +36,14 @@ The top level is a fixed set of directories, one per kind of content:
 |---|---|
 | `skills/` | skills that ship |
 | `skills-draft/` | skills being written |
-| `skills-reference/` | material skills are written against |
 | `mcp/` | MCP servers, one bun package each |
 | `pages/` | published static sites, one folder each |
 | `docs/` | decision records and documentation |
 | `scripts/` | repository tooling |
+
+`AGENTS.md` also names `skills-reference/` as a reserved working area, but no
+directory by that name has ever existed in this repository, so it is not part
+of the fixed set until one does.
 
 A new MCP project goes under `mcp/<project>/`. A new skill goes under
 `skills/<skill>/`. A published site goes under `pages/<project>/`.
@@ -73,10 +76,9 @@ to be edited.
 - `AGENTS.md` carries the rule, so agents place new projects without asking.
 - A future MCP project that needs an OAuth app gets `pages/<project>/` beside
   `mcp/<project>/`.
-- The `github-pages` environment currently allows only
-  `feat/notebooklm-public-pages` to deploy. `main` must be added to that
-  allow-list before the deploy-from-main change takes effect, or the Pages
-  run is rejected.
+- The `github-pages` environment's allow-list must include `main` before the
+  deploy-from-main change takes effect, or the Pages run is rejected. As of
+  2026-12-22 the allow-list held only `feat/notebooklm-public-pages`.
 
 ## Alternatives considered
 
