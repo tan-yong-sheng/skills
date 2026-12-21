@@ -99,8 +99,8 @@ tech: mcp/<name>-mcp-bridge/src/index.ts, src/token.ts
   tech: mcp/colab-mcp-bridge/src/token.ts (Secret Service, service=google-colab-cli)
 - [x] Keep one quota variable across the three bridges {#mcp-bridges-quota}
   tech: GOOGLE_CLOUD_PROJECT in mcp/*/src/token.ts
-- [ ] Give the bridges a README each and one shared doc {#mcp-bridges-docs}
-  tech: mcp/colab-mcp-bridge/README.md, mcp/stitch-mcp-bridge/README.md (notebooklm bridge has none)
+- [x] Give the bridges a README each and one shared doc {#mcp-bridges-docs}
+  tech: mcp/README.md, mcp/colab-mcp-bridge/README.md, mcp/stitch-mcp-bridge/README.md (notebooklm bridge has none)
 
 ## Show a real browser inside the terminal {#terminal-browser}
 files: []
