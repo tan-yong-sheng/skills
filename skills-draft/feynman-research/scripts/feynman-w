@@ -1,0 +1,89 @@
+#!/bin/sh
+# Run Feynman with the workspace pinned to $FEYNMAN_WORKSPACE/<slug>.
+#
+#   feynman-w <workflow> --slug <slug> "<prompt>" [options]
+#   feynman-w --slug <slug> <command> [options]
+#
+# A workflow run goes through scripts/feynman-run, which verifies the artifact
+# contract on disk. Anything else (chat, the REPL, model commands) goes
+# straight to feynman with the same --cwd, so the workspace stays constant
+# either way.
+#
+# An explicit --cwd from the caller wins.
+#
+# The slug is never guessed. Feynman derives its own slug from the topic, and
+# a guess here would only create a folder nobody asked for - so a run without
+# a slug is passed through unchanged.
+set -eu
+# Feynman must not record ai-memory sessions (extension off-switch).
+: "${AI_MEMORY_CAPTURE_OWNER:=feynman-research-disabled}"
+export AI_MEMORY_CAPTURE_OWNER
+
+self=$0
+while [ -L "$self" ]; do
+  link=$(readlink "$self")
+  case "$link" in
+    /*) self=$link ;;
+    *) self=$(dirname "$self")/$link ;;
+  esac
+done
+dir=$(dirname "$self")
+
+if [ "${1:-}" = "--help" ] || [ "${1:-}" = "-h" ]; then
+  sed -n '2,12p' "$self" | sed 's/^# \{0,1\}//'
+  exit 0
+fi
+
+# Resuming is refused: a shared session store let one topic's run continue
+# another topic's work. Each topic starts fresh.
+for arg in "$@"; do
+  case "$arg" in
+    --continue|--resume|-c|-r)
+      echo "feynman-w: resuming a session is refused; each topic starts fresh." >&2
+      exit 2
+      ;;
+  esac
+done
+
+# An explicit --cwd from the caller wins.
+for arg in "$@"; do
+  case "$arg" in
+    --cwd|--cwd=*)
+      exec feynman "$@"
+      ;;
+  esac
+done
+
+workflow="${1:-}"
+case "$workflow" in
+  deepresearch|lit|review|audit|compare|draft|summarize|recipe)
+    exec "$dir/feynman-run" "$@"
+    ;;
+esac
+
+# Not a workflow. Find the slug, if the caller gave one.
+slug="${FEYNMAN_SLUG:-}"
+rest=""
+while [ "$#" -gt 0 ]; do
+  case "$1" in
+    --slug)
+      slug="${2:-}"
+      shift 2 || shift
+      ;;
+    --slug=*)
+      slug="${1#--slug=}"
+      shift
+      ;;
+    *)
+      rest="$rest $1"
+      shift
+      ;;
+  esac
+done
+
+# No slug: nothing to pin, and guessing would create a stray folder.
+[ -n "$slug" ] || exec feynman $rest
+
+workspace="${FEYNMAN_WORKSPACE:-$HOME/feynman-workspace}"
+mkdir -p "$workspace/$slug"
+exec feynman --cwd "$workspace/$slug" $rest
