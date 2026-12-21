@@ -6,63 +6,40 @@ import {
   CallToolRequestSchema,
   ListToolsRequestSchema,
 } from "@modelcontextprotocol/sdk/types.js";
+import { accessToken, quotaProject } from "./token.ts";
 
 const CONFIG = {
   upstreamUrl: "https://notebook.googleapis.com/mcp",
-  tokenHelper:
-    process.env.NOTEBOOKLM_TOKEN_HELPER ?? `${import.meta.dir}/token.ts`,
 };
 
 function log(message: string) {
   console.error(`[notebooklm-mcp-bridge] ${message}`);
 }
 
-async function getAuthHeaders(): Promise<Record<string, string>> {
-  const child = Bun.spawn(
-    [process.execPath, CONFIG.tokenHelper, "--header"],
-    {
-      env: process.env,
-      stdout: "pipe",
-      stderr: "pipe",
-    },
-  );
+// A Google access token lives about an hour, so the Authorization header is
+// minted per upstream request instead of once per process.
+async function authorizedInit(init?: RequestInit): Promise<RequestInit> {
+  const headers = new Headers(init?.headers);
+  headers.set("Authorization", `Bearer ${await accessToken()}`);
 
-  const [stdout, stderr, exitCode] = await Promise.all([
-    new Response(child.stdout).text(),
-    new Response(child.stderr).text(),
-    child.exited,
-  ]);
-
-  if (exitCode !== 0) {
-    throw new Error(
-      `Token helper failed: ${stderr.trim() || `exit code ${exitCode}`}`,
-    );
-  }
-
-  let headers: Record<string, string>;
-
-  try {
-    headers = JSON.parse(stdout);
-  } catch {
-    throw new Error("Token helper returned invalid JSON headers.");
-  }
-
-  if (!headers.Authorization?.startsWith("Bearer ")) {
-    throw new Error("Token helper did not return a valid Authorization header.");
-  }
-
-  return headers;
+  return { ...init, headers };
 }
 
 async function main() {
-  const authHeaders = await getAuthHeaders();
+  const project = await quotaProject();
+  const headers: Record<string, string> = {};
+
+  if (project) {
+    headers["x-goog-user-project"] = project;
+  }
 
   const upstreamTransport = new StreamableHTTPClientTransport(
     new URL(CONFIG.upstreamUrl),
     {
       requestInit: {
-        headers: authHeaders,
+        headers,
       },
+      fetch: async (url, init) => fetch(url, await authorizedInit(init)),
     },
   );
 
