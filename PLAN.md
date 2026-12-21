@@ -19,7 +19,7 @@ tech: skills/<name>/SKILL.md + references/, scripts/, tests/
 files: [scripts/check-upstream.ts, scripts/upstream-parse.ts, scripts/upstream-parse.test.ts, docs/adr/**]
 links: [publish-skills]
 tech: scripts/check-upstream.ts, scripts/upstream-parse.ts, docs/adr/0001-skill-upstream-sync-metadata.md
-- [x] Pin every upstream source to the commit it was synced from {#upstream-pins-sha}
+- [x] Pin every GitHub upstream source to the commit it was synced from {#upstream-pins-sha}
   tech: metadata.credits.sha, metadata.sources[].sha in skills/github-issue-templates/SKILL.md (a source that is not a github.com URL, such as simlock-setup's doc site, cannot carry a commit pin and is skipped by the check)
 - [x] Fail the check only when a `role: source` skill drifted {#upstream-pins-roles}
   tech: scripts/check-upstream.ts role: source -> exit 1, role: reference -> reported

@@ -65,15 +65,14 @@ workflow, same date:
 | Model behaviour | Result |
 |---|---|
 | wrote every required file | all 5 required artifacts on disk; `Verification: PASS WITH NOTES` |
-| wrote every required file | all 5 required artifacts on disk; `Verification: PASS WITH NOTES` |
 | wrote only the plan | the closing message named a provenance file and a brief; neither existed. On a second topic it also stopped after the plan, having done the web searches |
 | wrote the summary, skipped the raw file | `outputs/<slug>-summary.md` present, `outputs/.notes/<slug>-raw.txt` missing. The summary itself was good - the run is still incomplete, because the source was never kept on disk |
 
-The third row is the dangerous one: the model does the research and writes a
+The second row is the dangerous one: the model does the research and writes a
 good plan, then stops. The output looks complete in the transcript, so
 nothing signals the problem except the missing files.
 
-The fourth row is the same class of failure at a smaller scale: a partial
+The third row is the same class of failure at a smaller scale: a partial
 run whose visible output is fine.
 
 The failure mode is silent. Always list the directory yourself before
