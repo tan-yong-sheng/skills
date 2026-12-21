@@ -2,6 +2,11 @@
 
 Status: accepted (2026-12-22)
 
+Amended 2026-12-22 by [ADR 0003](0003-catalogue-site.md): the site root now
+serves the catalogue, so the NotebookLM MCP home page moved to
+`https://tan-yong-sheng.github.io/skills/notebooklm-mcp/`. The URL reasoning
+below held when this record was accepted.
+
 ## Context
 
 The repository holds several kinds of content:
@@ -36,7 +41,7 @@ The top level is a fixed set of content directories, one per kind of content:
 | `skills/` | skills that ship |
 | `skills-draft/` | skills being written |
 | `mcp/` | MCP servers, one bun package each |
-| `pages/` | published static sites, one folder each |
+| `pages/` | the published site: the catalogue at the root, one folder per app |
 | `docs/` | decision records and documentation |
 | `scripts/` | repository tooling |
 
@@ -49,10 +54,14 @@ directory by that name has ever existed in this repository, so it is not part
 of the fixed set until one does.
 
 A new MCP project goes under `mcp/<project>/`. A new skill goes under
-`skills/<skill>/`. A published site goes under `pages/<project>/`.
+`skills/<skill>/`. A published site goes under `pages/<project>/`. The
+catalogue is the exception: it is `pages/index.html`, at the root, because it
+is the home page of the site.
 
 The NotebookLM MCP public pages move from `notebooklm-mcp/` to
 `pages/notebooklm-mcp/`, and the Pages workflow's `path:` moves with them.
+The `path:` moved again, to `pages/`, when the catalogue took the site root;
+see ADR 0003.
 
 ## Why the pages live in `pages/` and not beside the bridge
 
@@ -64,7 +73,7 @@ Every directory under `mcp/` is a bun package holding one server's source. A
 published site nested inside that source tree would sit inside the thing it
 documents, and any archive of the package directory would carry it along.
 
-## Why the live URLs do not change
+## Why the live URLs did not change
 
 `actions/upload-pages-artifact` with `path: X` publishes the contents of `X`
 as the site root. Moving the folder changes where the files live in git; the
@@ -73,9 +82,14 @@ so `https://tan-yong-sheng.github.io/skills/` and the `privacy.html` and
 `terms.html` paths stay the same. No link on the OAuth consent screen needs
 to be edited.
 
+Amended by ADR 0003: the site root now serves the catalogue, so the NotebookLM
+MCP home page is `https://tan-yong-sheng.github.io/skills/notebooklm-mcp/`.
+The privacy policy and terms of service paths are unchanged.
+
 ## Consequences
 
-- The published URLs are unchanged.
+- The published URLs are unchanged. (Amended by ADR 0003: the NotebookLM MCP
+  home page moved to `.../skills/notebooklm-mcp/`.)
 - `AGENTS.md` carries the rule, so agents place new projects without asking.
 - A future MCP project that needs an OAuth app gets `pages/<project>/` beside
   `mcp/<project>/`.
@@ -110,3 +124,7 @@ Rejected: one repository, one Pages site, one authorised OAuth domain.
 
 Rejected: the root is the skills library. The site is the public face of one
 MCP project, not of the repo.
+
+Amended by ADR 0003: the site root is now the public face of the repo, as a
+catalogue of what it ships. The library itself still does not live under
+`pages/`.

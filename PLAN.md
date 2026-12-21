@@ -115,19 +115,20 @@ tech: terminal-browser (the library ships the replacement; skills/terminal-brows
 files: [pages/**, .github/workflows/pages.yml]
 links: [publish-skills, mcp-bridges]
 tech: pages/index.html, pages/styles.css, pages/notebooklm-mcp/index.html
-- [ ] List the shipped skills and the bridges on the public page {#catalogue-index}
+- [x] List the shipped skills and the bridges on the public page {#catalogue-index}
   tech: pages/index.html (skills-draft/ stays out)
-- [ ] Keep the NotebookLM app pages and their URLs where they are {#catalogue-app-pages}
-  tech: pages/privacy.html, pages/terms.html, pages/notebooklm-mcp/index.html
-- [ ] Point the Pages workflow at the whole pages directory {#catalogue-workflow}
+- [x] Move the NotebookLM app page under the catalogue and record the URLs that moved {#catalogue-app-pages}
+  tech: pages/notebooklm-mcp/index.html, pages/privacy.html, pages/terms.html, docs/notebooklm-mcp-pages.md
+- [x] Point the Pages workflow at the whole pages directory {#catalogue-workflow}
   tech: .github/workflows/pages.yml (upload path: pages/)
 
 ## decisions
 - Backfilled this map from the code and git history, not from prose. The repo's docs are the skills themselves; there is no README or roadmap, so every status was checked against a file on disk.
-- Nine components: skills/ ships, skills-draft/ and skills-reference/ are working areas, mcp/ holds the bridges, scripts/ holds the upstream check, docs/adr/ holds the one ADR.
+- Nine components: skills/ ships, skills-draft/ and skills-reference/ are working areas, mcp/ holds the bridges, scripts/ holds the upstream check, docs/adr/ holds the ADRs.
 - The four drafts under skills-draft/ (x11-window-triage, linux-browser-keyboard-diagnosis, x11-orphan-input-device-cleanup, simlock-setup) are tracked but unpromoted, so they stay unchecked and carry a `from: agent` line.
 - `skills-draft/feynman-research/` moved out of skills/ in this branch. The skill is written and its 25 tests pass, but the CLI it drives is still moving, so it is a draft until the CLI settles.
 - `bun run check:upstream` currently exits 0 with 21 sources: 17 ok, 3 reference moved, 1 skipped. The moved ones are `review-pr-feedback` against `t3dotgg/tstack/skills/babysit-pr/SKILL.md` and `feynman-research` against two Companion-Inc/feynman docs; the skipped one is `simlock-setup`, a bare URL. All three are role: reference, so they are reported, not failures.
 - `skills/agents-md-improver/` and `skills/terminal-browser/` were retired here. The library ships `claude-md-management:claude-md-improver` and `terminal-browser`, so the replacements are already installed where they are used. This follows the precedent of commit cafba70.
 - `skills-reference/` is empty on disk and untracked; nothing depends on it yet.
 - The `web-advisors` skill and the `pr-triage` / `setup-pr-gates` drafts were retired in commit cafba70; their replacements live in the pi-extensions repo. The branches `feat/web-advisors-skill` and `feat/repo-context` still carry them, so no component here covers them.
+- The site root is now the catalogue (`pages/index.html`), so the NotebookLM MCP home page moved to `https://tan-yong-sheng.github.io/skills/notebooklm-mcp/`. The privacy policy and terms of service kept their URLs. See `docs/adr/0003-catalogue-site.md`.
