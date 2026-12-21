@@ -4,7 +4,7 @@ on:
   push:
     # The github-pages environment only allows deployments from this branch.
     branches:
-      - "feat/notebooklm-public-pages"
+      - "main"
     paths:
       - "notebooklm-mcp/**"
       - ".github/workflows/pages.yml"
