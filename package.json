@@ -4,6 +4,6 @@
   "type": "module",
   "scripts": {
     "check:upstream": "bun run scripts/check-upstream.ts",
-    "test": "bun test scripts/upstream-parse.test.ts"
+    "test": "bun test scripts/upstream-parse.test.ts skills-draft/feynman-research/scripts/contract.test.ts"
   }
 }
