@@ -143,19 +143,24 @@ running keeps dropping keys after the fix. Quit it fully (every window and the
 background process) and relaunch it.
 
 Read the value back. The window title does **not** include omnibox text, so
-the title is not a signal:
+the title is not a signal.
+
+Use a fresh string for every run. A clipboard that still holds an older value
+means the test failed, or never ran - reporting it as a pass is the one
+mistake this runbook cannot make:
 
 ```bash
+run="kbtest-$(date +%s)"
 xdotool windowactivate --sync <wid>
 xdotool key --clearmodifiers ctrl+l
-xdotool type --delay 80 "kbtest"
+xdotool type --delay 80 "$run"
 xdotool key --clearmodifiers ctrl+a
 xdotool key --clearmodifiers ctrl+c
-xclip -selection clipboard -o     # expect: kbtest
+xclip -selection clipboard -o     # expect: exactly $run
 ```
 
 "target STRING not available" means the clipboard is empty, which means the
-keystrokes did not arrive.
+keystrokes did not arrive. Any value other than `$run` is a failure too.
 
 Control test, to show the desktop keyboard path is fine and to rule out a
 stuck key: type the same text into a native app and read it back (a text
@@ -164,8 +169,8 @@ editor saved to a file and then read is unambiguous).
 **Correction to an earlier version of this skill.** It stated that Chromium
 on Linux ignores XTEST-synthesized key events, so a negative `xdotool type`
 result in a browser proves nothing. That is false for plain `xdotool type`,
-which is XTEST: on 2026-12-25 the same test typed into Chrome, and the text
-arrived and was selectable. The earlier "nothing happens" observation was the
+which is XTEST: on 2026-12-25 the same test typed into Chrome, and the
+clipboard read back `kbtest`. The earlier "nothing happens" observation was the
 extra master keyboard, not a Chromium policy. `xdotool key --window <id>` is
 a different path (synthetic events a browser can reject) and was not tested.
 
@@ -178,7 +183,15 @@ lifetime, and a driver start also removes pairs left behind by a driver that
 is gone. Only the value `1` turns it on and it is read once per process, so
 the driver has to be restarted to pick it up.
 
-Set it in the environment of the process that starts the driver.
+The flag trades one problem for another: removal now happens automatically, so
+the Qt 6.5+ crash risk (QTBUG-146876) moves from a step the operator takes
+deliberately to something that happens at the end of every session. Run the
+same `libQt` check as in "Remove the extra master" before turning it on. If
+one of those applications has to stay open, leave the flag off and remove the
+master by hand instead.
+
+Set it in the environment of the process that owns the runtime, because that
+is the process that reads it.
 
 Claude Code MCP server, in `~/.claude.json`:
 
@@ -202,6 +215,17 @@ CUA_DRIVER_RS_REMOVE_MPX_MASTERS=1 cua-driver serve
 
 Restart Claude Code, or otherwise respawn the MCP server, after editing.
 Driver processes started before the edit keep the old pooling behaviour.
+
+Which process owns the runtime decides where the variable goes:
+
+- Bare `cua-driver mcp` on Linux and Windows owns its runtime in that same
+  process, so the MCP server's environment is the runtime's environment.
+  Respawning the MCP server is enough.
+- `cua-driver mcp --socket <endpoint>` proxies to a daemon that owns the
+  runtime. The variable has to be in that daemon's environment and the daemon
+  has to be restarted; respawning the client changes nothing.
+- A `cua-driver serve` daemon serves CLI calls as well. Same rule: set it
+  where the daemon starts, then restart the daemon.
 
 Trade-off to state up front: with the flag on, the pair still exists for the
 whole life of an active session, so a Chromium browser stays keyboard-dead
