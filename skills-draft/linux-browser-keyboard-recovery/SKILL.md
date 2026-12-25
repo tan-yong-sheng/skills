@@ -59,8 +59,8 @@ Proven on this machine (Linux Mint 22.3, X11, Chrome and Brave) on
 
 | Master keyboards | Typing into the omnibox |
 |---|---|
-| 1 (core only) | Text arrived and was selectable |
-| 2 (core + one extra) | Nothing arrived |
+| 1 (core only) | The text arrived; the clipboard read back `kbtest` |
+| 2 (core + one extra) | Nothing arrived; the clipboard was empty |
 
 The extra master is created by GUI automation. cua-driver takes an XInput2
 master pointer and master keyboard pair for its background input sessions;
@@ -277,8 +277,8 @@ setxkbmap -print            # expected: pc+us (or the user's layout)
 
 Say what was measured, not what was inferred:
 
-- Name the environment: "VERIFIED (Linux Mint 22.3, X11, Chrome 131)",
-  "UNVERIFIED - cause not reproduced", "BUILT ONLY".
+- Name the environment: "VERIFIED (Linux Mint 22.3, X11, Chrome 159, Brave
+  159)", "UNVERIFIED - cause not reproduced", "BUILT ONLY".
 - Report the count of master keyboards before and after, and the value read
   back from the browser.
 - Say which step is unproven instead of implying the whole chain is proven.

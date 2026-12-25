@@ -118,8 +118,8 @@ settings and its owning automation tool get found.
 
 ## Driving the mouse
 
-Clicks work in Chromium on Linux even when synthetic keystrokes do not, so
-the mouse is the reliable channel for placing focus:
+Clicks keep working in Chromium on Linux while the keyboard is dead there,
+so the mouse is the reliable channel for placing focus:
 
 ```bash
 xdotool windowactivate --sync <wid>
