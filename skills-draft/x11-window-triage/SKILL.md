@@ -7,10 +7,10 @@ description: >-
   Covers wmctrl, xdotool, xprop, xwininfo and import, plus the traps
   (10x10 utility windows, stale ids, geometry vs screen coordinates).
 metadata:
-  version: 1.0.0
+  version: 1.0.1
   created: "2026-12-14"
-  updated: "2026-12-14"
-  distinct_from: "linux-browser-keyboard-diagnosis (that one decides what is broken; this one is the general toolkit for looking at and driving windows)"
+  updated: "2026-12-25"
+  distinct_from: "linux-browser-keyboard-recovery (that one is the keyboard recovery runbook; this one is the general toolkit for looking at and driving windows)"
 ---
 
 # X11 Window Triage
