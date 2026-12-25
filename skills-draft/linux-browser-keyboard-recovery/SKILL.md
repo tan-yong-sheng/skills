@@ -106,6 +106,17 @@ stale parked pair. It stays there until the X server restarts.
 
 Remove the **master**; its slaves go with it.
 
+Risk first: removing a master device can crash running Qt 6.5+ apps
+(QTBUG-146876). Find them by their libraries, not by their process names -
+`ps | grep qt` misses every Qt app whose name says nothing about Qt:
+
+```bash
+grep -l "libQt" /proc/[0-9]*/maps 2>/dev/null | cut -d/ -f3 | sort -u
+```
+
+Each pid printed is a process with Qt mapped. Close those applications before
+removing the master.
+
 ```bash
 xinput remove-master <keyboard-master-id>    # e.g. 17
 ```
@@ -116,15 +127,8 @@ xinput remove-master <keyboard-master-id>    # e.g. 17
   that is success, not a failure.
 - Re-run `xinput --list --short` between removals instead of assuming ids.
 
-Risk: removing a master device can crash running Qt 6.5+ apps
-(QTBUG-146876). Check what is running first:
-
-```bash
-ps aux | grep -iE "qt|libre|inkscape|krita|gimp|kdenlive" | grep -v grep
-```
-
-If a Qt 6.5+ app is running, close it before removing the master. Logging out
-and back in clears every master device at once, including the extra one.
+If closing a Qt app is not acceptable, logging out and back in clears every
+master device at once, including the extra one.
 
 Verify:
 
