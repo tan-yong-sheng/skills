@@ -147,20 +147,37 @@ the title is not a signal.
 
 Use a fresh string for every run. A clipboard that still holds an older value
 means the test failed, or never ran - reporting it as a pass is the one
-mistake this runbook cannot make:
+mistake this runbook cannot make.
+
+Check the focus before typing and again before the copy. A keystroke that
+lands in the wrong window is worse than one that lands nowhere, because
+`xdotool` sends to whatever holds the focus at that moment:
 
 ```bash
 run="kbtest-$(date +%s)"
-xdotool windowactivate --sync <wid>
+wid=<chrome-window-id>             # from: wmctrl -l
+prev=$(xdotool getwindowfocus)
+xdotool windowactivate --sync "$wid"
+[ "$(xdotool getwindowfocus)" = "$wid" ] || echo "focus did not land on the browser"
 xdotool key --clearmodifiers ctrl+l
+sleep 0.5                          # the omnibox takes the focus a moment later
 xdotool type --delay 80 "$run"
+[ "$(xdotool getwindowfocus)" = "$wid" ] || echo "focus moved while typing"
 xdotool key --clearmodifiers ctrl+a
 xdotool key --clearmodifiers ctrl+c
-xclip -selection clipboard -o     # expect: exactly $run
+xclip -selection clipboard -o      # expect: exactly $run
+xdotool windowactivate --sync "$prev"
 ```
 
 "target STRING not available" means the clipboard is empty, which means the
-keystrokes did not arrive. Any value other than `$run` is a failure too.
+keystrokes did not arrive. Any value other than `$run` is a failure too, and
+so is a clipboard still holding the string of an earlier run.
+
+Measured on 2026-12-25: three runs of the plain sequence, two failures. One
+dropped its first character - the text was typed before the omnibox had the
+focus. One went to another window entirely: the copy never reached the
+clipboard and the window that held the focus was a terminal, not the browser.
+That is why the snippet checks the focus instead of assuming it.
 
 Control test, to show the desktop keyboard path is fine and to rule out a
 stuck key: type the same text into a native app and read it back (a text
