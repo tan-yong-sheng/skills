@@ -6,13 +6,14 @@
 #
 # What this does, in order:
 #   1. Makes sure Gutenprint is installed (it already is on this machine).
-#   2. Finds the G2010 on USB and creates the CUPS queue that actually
-#      prints: Gutenprint with the "Canon PIXMA G3010" profile. The G2010
+#   2. Finds the G2010 on USB.
+#   3. Creates the CUPS queue that actually prints: Gutenprint with the
+#      "Canon PIXMA G3010" profile. The G2010
 #      and the G3010 share the same print engine and the same BJRaster3
 #      (BJ Raster 3) page format, so the G3010 profile is the correct one.
 #      PageSize=A4 is set because Gutenprint defaults to Letter.
-#   3. Prints one test page so the result is visible.
-#   4. Installs the noble6 canon-universal-driver (canon-ivec-driver)
+#   4. Prints one test page so the result is visible.
+#   5. Installs the noble6 canon-universal-driver (canon-ivec-driver)
 #      v1.9.3, which adds the canonctl CLI and IVEC profiles for 166 other
 #      Canon models.
 #
@@ -38,6 +39,32 @@ TESTPAGE="/usr/share/cups/data/testprint"
 
 say() { printf '\n=== %s\n' "$*"; }
 die() { printf 'error: %s\n' "$*" >&2; exit 1; }
+
+# The IVEC driver is optional: it cannot print on the G2010, it is here for
+# its CLI and its other model profiles. So a failure to install it is a
+# warning, not a reason to fail the whole run - by the time this runs the
+# queue that prints is already set up.
+install_ivec() {
+    if ! curl -fsSL -o "$tmp/canon-ivec-driver.deb" "$DEB_URL"; then
+        echo "warning: could not download the IVEC driver, skipping it"
+        echo "         url: $DEB_URL"
+        return 0
+    fi
+    if ! echo "$DEB_SHA256  $tmp/canon-ivec-driver.deb" | sha256sum -c - >/dev/null 2>&1; then
+        echo "warning: IVEC driver checksum mismatch, refusing to install it"
+        return 0
+    fi
+    if ! apt-get install -y "$tmp/canon-ivec-driver.deb"; then
+        echo "warning: the IVEC driver failed to install"
+        echo "         the Gutenprint queue does not need it"
+        return 0
+    fi
+    echo "ok: IVEC driver installed"
+    if command -v canonctl >/dev/null 2>&1; then
+        canonctl detect || true
+        canonctl doctor || true
+    fi
+}
 
 [ "$(id -u)" -eq 0 ] || die "run this with sudo: sudo $0"
 
@@ -91,13 +118,17 @@ if [ -z "$uri" ]; then
 fi
 
 if [ -z "$uri" ]; then
-    echo "No Canon G2010 found on USB right now."
+    echo "No Canon G2010 found on USB right now, so no queue was created."
     echo
-    if lsusb -d 04a9:183a > /dev/null 2>&1; then
-        echo "The printer IS plugged in (USB 04a9:183a found), but CUPS did not"
-        echo "list a usb:// URI for it. See the diagnostics above."
+    if command -v lsusb >/dev/null 2>&1; then
+        if lsusb -d 04a9:183a > /dev/null 2>&1; then
+            echo "The printer IS plugged in (USB 04a9:183a found), but CUPS did not"
+            echo "list a usb:// URI for it. See the diagnostics above."
+        else
+            echo "The printer is NOT visible on the USB bus at all."
+        fi
     else
-        echo "The printer is NOT visible on the USB bus at all."
+        echo "lsusb is not installed, so the USB bus cannot be checked."
     fi
     echo
     echo "Next: switch the printer on, wait about ten seconds, then"
@@ -107,17 +138,8 @@ if [ -z "$uri" ]; then
     echo "The IVEC driver (step 5) still gets installed without the printer, so"
     echo "the rest of this script runs either way."
     say "IVEC driver install (this part does not need the printer)"
-    echo "note: this driver will not print on the G2010 (PWG Raster vs BJRaster3)."
-    curl -fsSL -o "$tmp/canon-ivec-driver.deb" "$DEB_URL" \
-        || die "download failed: $DEB_URL"
-    echo "$DEB_SHA256  $tmp/canon-ivec-driver.deb" | sha256sum -c - \
-        || die "checksum mismatch, refusing to install"
-    if ! apt-get install -y "$tmp/canon-ivec-driver.deb"; then
-        echo "warning: the IVEC driver failed to install"
-    fi
-    canonctl detect || true
-    canonctl doctor || true
-    exit 0
+    install_ivec
+    die "the printer was not found on USB, so the queue was not created"
 fi
 
 say "Step 3: Creating the CUPS queue $QUEUE"
@@ -158,16 +180,7 @@ fi
 say "Step 5: Installing the Canon IVEC driver v1.9.3 (noble6)"
 echo "note: this driver will not print on the G2010 (PWG Raster vs BJRaster3)."
 echo "      it adds the canonctl CLI and IVEC profiles for other Canon models."
-curl -fsSL -o "$tmp/canon-ivec-driver.deb" "$DEB_URL" \
-    || die "download failed: $DEB_URL"
-echo "$DEB_SHA256  $tmp/canon-ivec-driver.deb" | sha256sum -c - \
-    || die "checksum mismatch, refusing to install"
-if ! apt-get install -y "$tmp/canon-ivec-driver.deb"; then
-    echo "warning: the IVEC driver failed to install, the queue above still works"
-fi
-
-canonctl detect || true
-canonctl doctor || true
+install_ivec
 
 say "Done"
 cat <<EOF

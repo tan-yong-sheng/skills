@@ -7,7 +7,7 @@ description: >-
   must never be used for a Gutenprint queue, and how to tell "queue created"
   apart from "ink reached paper".
 metadata:
-  version: 1.0.0
+  version: 1.0.1
   created: "2026-12-27"
   updated: "2026-12-27"
   sources:
@@ -110,6 +110,7 @@ freely. To switch profile, edit `PPD_MODEL` to
 lpstat -v Canon_G2010          # must start with usb://, never canonivec://
 lpstat -p Canon_G2010 -l
 lpq -P Canon_G2010
+lpstat -W completed -o Canon_G2010   # jobs that finished, no log needed
 ```
 
 Then read the CUPS log for the filter chain:
@@ -120,6 +121,19 @@ grep -E 'Job [0-9]+\] (Started|Job completed|Unable)' /var/log/cups/error_log | 
 
 A healthy job shows `universal` -> `rastertogutenprint.5.3` ->
 `/usr/lib/cups/backend/usb` and then `Job completed.` with no `Unable` line.
+
+**That grep only finds something if CUPS logs at INFO level.** Those filter
+lines are INFO, and the CUPS default is `LogLevel warn`, so on a machine that
+never raised it the grep prints nothing even for a healthy job. Check first:
+
+```bash
+grep -i '^LogLevel' /etc/cups/cupsd.conf
+```
+
+`LogLevel info` (what this machine has) is enough. To raise it for one job,
+set `LogLevel debug` in `/etc/cups/cupsd.conf` and `sudo systemctl restart
+cups`. The log-independent check is the job list from `lpstat -W completed`
+above.
 
 **`Job completed` is not proof of paper.** It means CUPS handed the bytes to
 the backend and the backend returned success. Only the user looking at the
