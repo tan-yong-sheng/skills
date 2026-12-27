@@ -7,7 +7,7 @@ description: >-
   must never be used for a Gutenprint queue, and how to tell "queue created"
   apart from "ink reached paper".
 metadata:
-  version: 1.0.7
+  version: 1.0.11
   created: "2026-12-27"
   updated: "2026-12-28"
   sources:
@@ -167,6 +167,62 @@ the same driver and `-o PageSize=A4` reproduces the same defaults. What is
 lost: the queue's job history and its "accepting requests since" timestamp.
 Both queues on this machine were renamed this way on 2026-12-28.
 
+## Teardown: taking a printer back out
+
+The installer has an `--uninstall` flag that undoes a setup:
+
+```bash
+sudo scripts/install-canon-g2010.sh --uninstall --name <queue>
+sudo scripts/install-canon-g2010.sh --uninstall --serial <serial>
+```
+
+It removes:
+
+- the CUPS queue (`lpadmin -x`)
+- the queue's PPD in `/etc/cups/ppd/`
+- the `canon-ivec-driver` package (the noble6 IVEC driver), but only when no
+  other queue still uses the IVEC backend
+
+It leaves alone on purpose:
+
+- `printer-driver-gutenprint`, `libgutenprint-common`, `libgutenprint9`.
+  Those are shared packages and another printer on the machine may use them.
+- the XFCE tray indicator, which belongs to the
+  `xfce4-panel-icon-customization` skill:
+  `rm ~/.config/autostart/printer-queue-indicator.desktop` and
+  `rm ~/.local/bin/printer-queue-indicator`
+
+Three things to know before running it:
+
+- **It cancels the jobs in flight.** The teardown aborts what the queue is
+  printing, so the script cancels those jobs first and prints how many. If a
+  job survives the cancel, the teardown stops there instead of deleting the
+  queue under a running job. A job submitted while the teardown runs can
+  still be aborted by the delete: CUPS has no way to freeze a queue's job
+  acceptance, so the teardown cancels, checks, and deletes in one go.
+- **The IVEC driver package is machine-wide.** It goes only when no other
+  queue still uses the `canonivec://` backend. A Gutenprint queue (`usb://`)
+  does not need it, so removing one Gutenprint queue on a machine that has
+  two of them still removes the package. When another queue does need it,
+  the script keeps the package, names the queues that need it, and prints
+  `sudo apt-get remove canon-ivec-driver` for that last step by hand.
+- **Queue names are matched without case**, the way CUPS compares them, and
+  the script uses the spelling CUPS knows. `--serial` alone is the safe
+  choice when the name is not the one you remember, because the serial is
+  the physical unit. Two queues can point at one unit, so with `--serial`
+  alone and more than one match the script refuses and asks for `--name`.
+
+The teardown works on the queue, not on the device, so the printer does not
+have to be plugged in.
+
+### Removing one piece by hand
+
+```bash
+sudo lpadmin -x <queue>      # the queue and, in CUPS 2.x, its PPD
+ls /etc/cups/ppd/            # check for a PPD left behind
+sudo apt-get remove canon-ivec-driver
+```
+
 ## Verifying the result
 
 ```bash
@@ -324,6 +380,10 @@ the queue in `lpstat` output.
 | Installer stops with "N G2010 units are on the bus" | `lpinfo -v \| grep -io 'usb://Canon/[^ ]*G2010[^ ]*'` | Several units are connected. Re-run with `--serial <serial>` for the one you mean |
 | Installer stops with "queue ... already points at serial ..." | `lpstat -v` | That queue belongs to the other unit. Use a different `--name`, or pass `--force` to move it deliberately |
 | Installer stops with "still has N job(s) in flight" | `lpstat -o <queue>` | The queue is printing. Re-installing its PPD can abort those jobs. Let them finish, or `cancel -a <queue>`, then re-run |
+| Teardown stops with "no queue is bound to serial ..." | `lpstat -v` | That queue is already gone, or the serial belongs to the other unit. Use `--name`, or check which unit is on the bus |
+| Teardown stops with "several queues are bound to serial ..." | `lpstat -v` | Two queues point at the same unit. Pass `--name` with the one you mean |
+| Teardown stops with "queue ... does not exist" | `lpstat -v` | No queue by that name. Names are matched without case, so check the spelling |
+| Teardown stops with "job(s) are still queued" | `lpstat -o <queue>` | The cancel did not take. `cancel -a <queue>` by hand, wait for the queue to drain, then re-run |
 
 ## Files
 
@@ -332,3 +392,6 @@ the queue in `lpstat` output.
   touch a queue that still has jobs in flight. Installs the
   noble6 IVEC driver as a final optional step; that step is **not** needed
   for printing and its own docs say it cannot print on a G2010.
+  `--uninstall` is the way back out: it removes the queue and its PPD, takes
+  the IVEC package with it when no other queue needs it, and leaves the
+  shared Gutenprint packages alone.
