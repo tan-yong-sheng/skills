@@ -7,7 +7,7 @@ description: >-
   must never be used for a Gutenprint queue, and how to tell "queue created"
   apart from "ink reached paper".
 metadata:
-  version: 1.0.6
+  version: 1.0.7
   created: "2026-12-27"
   updated: "2026-12-28"
   sources:
@@ -116,10 +116,12 @@ sudo scripts/install-canon-g2010.sh --name Canon_G2010_top    --serial <serial>
 sudo scripts/install-canon-g2010.sh --name office_desk        --serial <serial>
 ```
 
-- **Name**: anything CUPS accepts. Put the unit's identity in it, because
-  the name is what the print dialog and the tray icon show. If you give no
-  name, the installer derives `Canon_G2010_<serial>`, which is unique and
-  stable but says nothing about where the printer is.
+- **Name**: anything CUPS accepts, except a comma - CUPS reads a comma in a
+  destination as a list of destinations, so the installer refuses it rather
+  than looking up the wrong queue. Put the unit's identity in the name,
+  because the name is what the print dialog and the tray icon show. If you
+  give no name, the installer derives `Canon_G2010_<serial>`, which is unique
+  and stable but says nothing about where the printer is.
 - **Serial**: which physical unit to bind to. Required as soon as two G2010
   units are on the bus; with several units and no `--serial`, the installer
   lists the serials it found and refuses to guess, because guessing is what
@@ -141,10 +143,22 @@ recreate:
 
 ```bash
 uri=$(lpstat -v "$OLD" | sed 's/^device for [^:]*: //')
+lpstat -o "$OLD"          # must print nothing: the delete below kills pending jobs
+lpstat -p "$NEW" >/dev/null 2>&1 && { echo "$NEW already exists; pick another name" >&2; exit 1; }
 lpadmin -x "$OLD"
 lpadmin -p "$NEW" -m gutenprint.5.3://bjc-PIXMA-G3010/expert \
   -o PageSize=A4 -v "$uri" -o printer-is-shared=true -E
 ```
+
+Two things to check before the delete. The new name must not exist yet, or
+`lpadmin -p` modifies that queue instead of creating one - and the old queue
+must have no jobs in flight: the delete removes its pending jobs and aborts
+the one being printed, and recreating the queue does not bring them back.
+Let them finish, or cancel them with `cancel -a "$OLD"`, first.
+
+Between the delete and the create the unit has no queue at all. If the
+create fails, re-run it with the same URI (or the serial) - the URI lives
+only in the shell variable above.
 
 Read the device URI out of `lpstat -v` into a variable rather than typing the
 serial: the serial is the only thing that tells the two units apart, and

@@ -11,7 +11,7 @@ description: >-
   GTK stylesheet route for icon padding, and how to verify the result on a
   live panel.
 metadata:
-  version: 1.0.2
+  version: 1.0.3
   created: "2026-12-27"
   updated: "2026-12-28"
   distinct_from: "x11-window-triage (that one is the general toolkit for looking at and driving windows; this one is the XFCE panel systray layout and appearance)"
@@ -398,8 +398,9 @@ def poll(icon):
     try:
         conn = cups.Connection()
         jobs = []
-        for job_id in conn.getJobs().keys():
-            attrs = conn.getJobAttributes(job_id)
+        for job_id, attrs in conn.getJobs(
+            requested_attributes=["job-id", "job-state", "job-printer-uri"]
+        ).items():
             if attrs.get("job-state") not in DONE:
                 jobs.append(attrs)
         icon.set_from_icon_name("printer-symbolic" if not jobs else "printer-printing-symbolic")
@@ -418,11 +419,15 @@ Gtk.main()
 
 Note the API details this version of pycups and GTK 3 actually has:
 `cups.getJobs()` does not exist - jobs come from `cups.Connection().getJobs()`,
-which returns a dict keyed by job id. Its **values carry only `job-uri`**,
-so there is no `job["state"]` to read; the job state lives in the separate
-`conn.getJobAttributes(job_id)` call, under the key `job-state`. Iterating
-`getJobs().values()` and reading `job["state"]` raises `KeyError: 'state'`.
-And the GTK 3 method is `set_from_icon_name`, not `set_from_icon`.
+which returns a dict keyed by job id. In its **plain** form the **values
+carry only `job-uri`**, so there is no `job["state"]` to read; the job state
+lives in the separate `conn.getJobAttributes(job_id)` call, under the key
+`job-state`. Iterating `getJobs().values()` and reading `job["state"]` raises
+`KeyError: 'state'`. Pass `requested_attributes=["job-id", "job-state",
+"job-printer-uri"]` to `getJobs()` and the same call returns the state and
+the owning queue per job, so a poll does not need one `getJobAttributes()`
+round trip per job (verified on pycups 2.0.1 against CUPS 2.4.7). And the
+GTK 3 method is `set_from_icon_name`, not `set_from_icon`.
 
 `getJobs()` spans **every** queue, so one poll can count jobs for all of
 them. Group them by `attrs["job-printer-uri"]` if you need to tell the

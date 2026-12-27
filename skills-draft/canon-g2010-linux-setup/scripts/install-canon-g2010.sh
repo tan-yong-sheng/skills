@@ -52,7 +52,7 @@ usage() {
     cat <<'EOF'
 usage: install-canon-g2010.sh [--name <queue>] [--serial <serial>] [--force]
 
-  --name    CUPS queue name to create or update.
+  --name    CUPS queue name to create or update. Must not contain a comma.
             Default: Canon_G2010_<serial> of the selected unit.
   --serial  Serial of the unit to bind the queue to. Required when more
             than one G2010 is on the USB bus, because two identical units
@@ -212,6 +212,13 @@ if [ -z "$QUEUE" ]; then
     echo "no --name given, using the derived queue name: $QUEUE"
 fi
 
+# CUPS reads a comma in a destination as a list of destinations, so
+# lpstat -v "a,b" looks up two queues and finds neither. Refuse the name
+# instead of letting a failed lookup pass for "this queue does not exist".
+case "$QUEUE" in
+    *,*) die "queue name must not contain a comma: $QUEUE" ;;
+esac
+
 # Guard against crossing the two units: an existing queue must not be
 # re-pointed at the other unit, and two queues must not end up on one unit.
 existing_uri=$(lpstat -v "$QUEUE" 2>/dev/null | sed -n 's/^device for [^:]*: //p' | head -n 1 || true)
@@ -226,8 +233,22 @@ if [ -n "$existing_uri" ]; then
     fi
 fi
 
-other_queue=$(lpstat -v 2>/dev/null | grep -F "serial=$new_serial" \
-    | sed -n 's/^device for \([^:]*\):.*/\1/p' | grep -vxF "$QUEUE" | head -n 1 || true)
+# Compare each queue's serial exactly and its name without case, instead
+# of grepping the URI text: one serial can be the prefix of another, and
+# CUPS treats queue names case-insensitively.
+queue_lower=$(printf '%s' "$QUEUE" | tr 'A-Z' 'a-z')
+other_queue=""
+lpstat -v 2>/dev/null | sed -e 's/^device for //' -e 's/: \(.*\)$/\t\1/' > "$tmp/queues"
+while IFS=$'\t' read -r qname quri; do
+    [ -n "$qname" ] || continue
+    qserial=$(printf '%s\n' "$quri" | sed -n 's/.*[?&]serial=\([^&]*\).*/\1/p')
+    [ "$qserial" = "$new_serial" ] || continue
+    if [ "$(printf '%s' "$qname" | tr 'A-Z' 'a-z')" = "$queue_lower" ]; then
+        continue
+    fi
+    other_queue="$qname"
+    break
+done < "$tmp/queues"
 if [ -n "$other_queue" ]; then
     [ "$FORCE" -eq 1 ] \
         || die "queue $other_queue already points at serial $new_serial; use --force to point $QUEUE at the same unit"
