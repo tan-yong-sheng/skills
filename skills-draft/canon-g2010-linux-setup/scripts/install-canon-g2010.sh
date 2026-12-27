@@ -234,6 +234,15 @@ if [ -n "$other_queue" ]; then
     echo "warning: queue $other_queue also points at serial $new_serial (--force)"
 fi
 
+# Do not touch a queue that is printing. Re-installing the PPD of a queue
+# that still has jobs in flight can cancel or abort them, so let them
+# finish first.
+active_jobs=$(lpstat -o "$QUEUE" 2>/dev/null | grep -c . || true)
+case "${active_jobs:-0}" in ''|*[!0-9]*) active_jobs=0 ;; esac
+if [ "$active_jobs" -gt 0 ]; then
+    die "queue $QUEUE still has $active_jobs job(s) in flight; re-installing its PPD can abort them. Let them finish (lpstat -o $QUEUE) or cancel them (cancel -a $QUEUE), then re-run"
+fi
+
 lpadmin -p "$QUEUE" -E \
     -v "$uri" \
     -m "$PPD_MODEL" \

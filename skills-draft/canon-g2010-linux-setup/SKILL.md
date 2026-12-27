@@ -7,7 +7,7 @@ description: >-
   must never be used for a Gutenprint queue, and how to tell "queue created"
   apart from "ink reached paper".
 metadata:
-  version: 1.0.5
+  version: 1.0.6
   created: "2026-12-27"
   updated: "2026-12-28"
   sources:
@@ -309,10 +309,12 @@ the queue in `lpstat` output.
 | Second unit of the same model prints nothing | `lpstat -v <queue>` serial vs `cat /sys/bus/usb/devices/*/serial` | Queue is pinned to the other unit's serial. Give the second unit its own queue with its own serial; dropping `?serial=` does not work (see below) |
 | Installer stops with "N G2010 units are on the bus" | `lpinfo -v \| grep -io 'usb://Canon/[^ ]*G2010[^ ]*'` | Several units are connected. Re-run with `--serial <serial>` for the one you mean |
 | Installer stops with "queue ... already points at serial ..." | `lpstat -v` | That queue belongs to the other unit. Use a different `--name`, or pass `--force` to move it deliberately |
+| Installer stops with "still has N job(s) in flight" | `lpstat -o <queue>` | The queue is printing. Re-installing its PPD can abort those jobs. Let them finish, or `cancel -a <queue>`, then re-run |
 
 ## Files
 
 - `scripts/install-canon-g2010.sh` - the working installer. Idempotent:
-  re-running updates the queue instead of duplicating it. Installs the
+  re-running updates the queue instead of duplicating it, but it refuses to
+  touch a queue that still has jobs in flight. Installs the
   noble6 IVEC driver as a final optional step; that step is **not** needed
   for printing and its own docs say it cannot print on a G2010.
