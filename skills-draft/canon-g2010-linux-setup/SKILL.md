@@ -7,7 +7,7 @@ description: >-
   must never be used for a Gutenprint queue, and how to tell "queue created"
   apart from "ink reached paper".
 metadata:
-  version: 1.0.9
+  version: 1.0.10
   created: "2026-12-27"
   updated: "2026-12-28"
   sources:
@@ -197,7 +197,9 @@ Three things to know before running it:
 - **It cancels the jobs in flight.** The teardown aborts what the queue is
   printing, so the script cancels those jobs first and prints how many. If a
   job survives the cancel, the teardown stops there instead of deleting the
-  queue under a running job.
+  queue under a running job. A job submitted while the teardown runs can
+  still be aborted by the delete: CUPS has no way to freeze a queue's job
+  acceptance, so the teardown cancels, checks, and deletes in one go.
 - **The IVEC driver package is machine-wide.** It goes only when no other
   queue still uses the `canonivec://` backend. A Gutenprint queue (`usb://`)
   does not need it, so removing one Gutenprint queue on a machine that has

@@ -122,6 +122,30 @@ install_ivec() {
 # package. The shared Gutenprint packages stay, because other printers on
 # this machine may use them. This works on the queue, not on the device,
 # so the printer does not have to be plugged in.
+# Count the jobs queued on a queue. A query that fails is an error, not an
+# empty queue: if CUPS cannot be reached, the teardown must not assume
+# there is nothing to cancel.
+count_jobs() {
+    local out
+    out=$(lpstat -o "$1" 2>/dev/null) || die "could not read the jobs on $1; stopping here"
+    if [ -z "$out" ]; then
+        printf '0\n'
+        return 0
+    fi
+    printf '%s\n' "$out" | grep -c . || true
+}
+
+# Remove the IVEC package and record what happened in ivec_state.
+remove_ivec_package() {
+    if apt-get remove -y canon-ivec-driver; then
+        echo "ok: canon-ivec-driver removed"
+        ivec_state="removed"
+    else
+        echo "error: apt-get remove canon-ivec-driver failed; remove it by hand"
+        ivec_state="failed"
+    fi
+}
+
 uninstall_printer() {
     say "Step 1: Finding the queue to remove"
 
@@ -149,6 +173,13 @@ uninstall_printer() {
         : > "$tmp/serial_matches"
         while IFS=$'\t' read -r qname quri; do
             [ -n "$qname" ] || continue
+            # Only a Canon device has a Canon serial. A queue on another
+            # printer that happens to carry the same value is not this
+            # printer.
+            case "$quri" in
+                *"/Canon/"*) ;;
+                *) continue ;;
+            esac
             qserial=$(printf '%s\n' "$quri" | sed -n 's/.*[?&]serial=\([^&]*\).*/\1/p')
             [ "$qserial" = "$SERIAL" ] || continue
             printf '%s\n' "$qname" >> "$tmp/serial_matches"
@@ -160,8 +191,10 @@ uninstall_printer() {
             die "no queue is bound to serial $SERIAL; run 'lpstat -v' to see the queues"
         fi
         if [ -n "$QUEUE" ]; then
-            # CUPS compares queue names without case.
-            target=$(awk -v want="$QUEUE" 'tolower($0) == tolower(want) { print; exit }' "$tmp/serial_matches")
+            # CUPS compares queue names without case. The name goes through
+            # the environment, not an awk -v assignment, because awk reads
+            # backslash escapes in those and would match another name.
+            target=$(WANT="$QUEUE" awk 'tolower($0) == tolower(ENVIRON["WANT"]) { print; exit }' "$tmp/serial_matches")
             [ -n "$target" ] || die "--name $QUEUE is not bound to serial $SERIAL; the queues for that serial are: $(tr '\n' ' ' < "$tmp/serial_matches")"
         elif [ "$match_count" -gt 1 ]; then
             die "several queues are bound to serial $SERIAL ($(tr '\n' ' ' < "$tmp/serial_matches")); pick one with --name"
@@ -172,9 +205,9 @@ uninstall_printer() {
         # CUPS compares queue names without case, so take the spelling
         # CUPS uses. A PPD path built from the typed spelling would miss
         # the real file.
-        target=$(awk -v want="$QUEUE" 'tolower($0) == tolower(want) { print; exit }' "$tmp/printer_names")
+        target=$(WANT="$QUEUE" awk 'tolower($0) == tolower(ENVIRON["WANT"]) { print; exit }' "$tmp/printer_names")
         if [ -z "$target" ]; then
-            target=$(awk -F'\t' -v want="$QUEUE" 'tolower($1) == tolower(want) { print $1; exit }' "$tmp/queues")
+            target=$(WANT="$QUEUE" awk -F'\t' 'tolower($1) == tolower(ENVIRON["WANT"]) { print $1; exit }' "$tmp/queues")
         fi
         [ -n "$target" ] || die "queue $QUEUE does not exist; run 'lpstat -v' to see the queues"
     fi
@@ -192,7 +225,7 @@ uninstall_printer() {
     # so instead of letting them die quietly. If a job survives the cancel,
     # stop: deleting the queue under a running job aborts it, and the user
     # is not there to see that happen.
-    active_jobs=$(lpstat -o "$target" 2>/dev/null | grep -c . || true)
+    active_jobs=$(count_jobs "$target")
     case "${active_jobs:-0}" in ''|*[!0-9]*) active_jobs=0 ;; esac
     if [ "$active_jobs" -gt 0 ]; then
         echo "cancelling $active_jobs job(s) in flight on $target; the teardown aborts them"
@@ -202,7 +235,7 @@ uninstall_printer() {
         tries=1
         while [ "$tries" -le 5 ] && [ "$remaining" -gt 0 ]; do
             sleep 1
-            remaining=$(lpstat -o "$target" 2>/dev/null | grep -c . || true)
+            remaining=$(count_jobs "$target")
             case "${remaining:-0}" in ''|*[!0-9]*) remaining=0 ;; esac
             tries=$((tries + 1))
         done
@@ -224,23 +257,37 @@ uninstall_printer() {
     # The package is machine wide. Only a queue that uses the IVEC backend
     # needs it; a Gutenprint queue (usb://) does not.
     ivec_state="absent"
-    if dpkg-query -W -f='${Status}' canon-ivec-driver 2>/dev/null | grep -q 'install ok installed'; then
-        dependents=$(awk -F'\t' -v skip="$target" '$1 != skip && $2 ~ /^canonivec:\/\// { print $1 }' "$tmp/queues")
-        if [ -n "$dependents" ]; then
-            echo "kept: canon-ivec-driver is still needed by these queues:"
-            printf '         %s\n' $dependents
-            echo "         remove it by hand with: sudo apt-get remove canon-ivec-driver"
-            ivec_state="kept"
-        elif apt-get remove -y canon-ivec-driver; then
-            echo "ok: canon-ivec-driver removed"
-            ivec_state="removed"
-        else
-            echo "error: apt-get remove canon-ivec-driver failed; remove it by hand"
-            ivec_state="failed"
-        fi
-    else
-        echo "note: canon-ivec-driver is not installed, nothing to remove there"
-    fi
+    # Read the queue list again: a queue created or repointed since step 1
+    # would change the decision below.
+    lpstat -v 2>/dev/null | sed -e 's/^device for //' -e 's/: \(.*\)$/\t\1/' > "$tmp/queues"
+    # Read the package state. "not installed" and "could not ask" are
+    # different answers, and so is "installed but not cleanly".
+    ivec_status=$(dpkg-query -W -f='${Status}' canon-ivec-driver 2>/dev/null || true)
+    case "$ivec_status" in
+        "install ok installed")
+            dependents=$(SKIP="$target" awk -F'\t' '$1 != ENVIRON["SKIP"] && $2 ~ /^canonivec:\/\// { print $1 }' "$tmp/queues")
+            if [ -n "$dependents" ]; then
+                echo "kept: canon-ivec-driver is still needed by these queues:"
+                printf '         %s\n' $dependents
+                echo "         remove it by hand with: sudo apt-get remove canon-ivec-driver"
+                ivec_state="kept"
+            else
+                remove_ivec_package
+            fi
+            ;;
+        "")
+            die "could not read the state of canon-ivec-driver; stopping here"
+            ;;
+        *"not-installed"* | "deinstall ok"*)
+            echo "note: canon-ivec-driver is not installed, nothing to remove there"
+            ;;
+        *)
+            # Installed but not in a clean state, for example half
+            # configured. It is still there, so let apt take it.
+            echo "note: canon-ivec-driver is in an odd state ($ivec_status); trying to remove it"
+            remove_ivec_package
+            ;;
+    esac
 
     say "Done"
     cat <<EOF
