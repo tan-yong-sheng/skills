@@ -7,7 +7,7 @@ description: >-
   must never be used for a Gutenprint queue, and how to tell "queue created"
   apart from "ink reached paper".
 metadata:
-  version: 1.0.1
+  version: 1.0.2
   created: "2026-12-27"
   updated: "2026-12-27"
   sources:
@@ -67,7 +67,15 @@ absent.** Retry, or run the backend directly as root.
 
 Never accept `canonivec://` for a Gutenprint queue. That backend injects IVEC
 XML into the printer's bulk-OUT stream, which corrupts the raster data. The
-script asserts the queue URI starts with `usb://` for exactly this reason.
+script checks the queue's device URI, but the check runs after `lpadmin` has
+created the queue, so the queue already exists when it happens:
+
+- A `canonivec://` URI aborts the run with exit 1 and the message
+  "error: the queue is pointing at the canonivec backend, which would inject
+  IVEC XML into the print stream". The queue is left in CUPS - remove it with
+  `lpadmin -x Canon_G2010`.
+- Any other unexpected URI is a warning only: the script prints
+  "warning: unexpected device URI, check it manually" and keeps going.
 
 ## The second trap: cnijfilter2 is already installed and still cannot print
 

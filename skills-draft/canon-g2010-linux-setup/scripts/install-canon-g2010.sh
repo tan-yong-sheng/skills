@@ -151,7 +151,7 @@ lpadmin -p "$QUEUE" -E \
     -L "USB"
 echo "ok: queue created (driver Gutenprint bjc-PIXMA-G3010, PageSize=A4)"
 lpstat -p "$QUEUE" -l 2>/dev/null | head -n 3 || true
-queue_uri=$(lpstat -v "$QUEUE" 2>/dev/null | sed -n 's/^device for [^:]*: //p' | head -n 1)
+queue_uri=$(lpstat -v "$QUEUE" 2>/dev/null | sed -n 's/^device for [^:]*: //p' | head -n 1 || true)
 echo "queue device URI: ${queue_uri:-unknown}"
 case "$queue_uri" in
     canonivec://*)
