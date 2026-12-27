@@ -52,18 +52,29 @@ and why the two kinds look inconsistent next to each other.
 
 ### Which kind is which, on your panel
 
-Do not guess. Ask the panel:
+Do not guess. Ask the panel. This machine has one panel, `panel-1`, but a
+second display can add `panel-2`, so enumerate rather than assume:
 
 ```bash
-# The systray plugin's own id on this panel (do not hardcode it)
-for id in $(xfconf-query -c xfce4-panel -p /panels/panel-1/plugin-ids | grep -E '^[0-9]+$'); do
-  xfconf-query -c xfce4-panel -l | grep -q "^/plugins/plugin-$id/single-row$" \
-    && echo "systray plugin id = $id"
+# The systray plugin's own id, per panel (do not hardcode it)
+for panel in $(xfconf-query -c xfce4-panel -l | grep -oE '^/panels/panel-[0-9]+' | sort -u); do
+  ids=$(xfconf-query -c xfce4-panel -p "$panel/plugin-ids" 2>/dev/null | grep -E '^[0-9]+$')
+  for id in $ids; do
+    xfconf-query -c xfce4-panel -l | grep -q "^/plugins/plugin-$id/single-row$" \
+      && echo "$panel systray plugin id = $id"
+  done
 done
+```
+
+Use the id that comes back for the panel you care about. Below, `$SYSTRAY`
+stands for that id (`8` on this machine):
+
+```bash
+SYSTRAY=8
 
 # What the plugin knows about
-xfconf-query -c xfce4-panel -p /plugins/plugin-8/known-items        # SNI apps
-xfconf-query -c xfce4-panel -p /plugins/plugin-8/known-legacy-items  # XEmbed apps
+xfconf-query -c xfce4-panel -p /plugins/plugin-$SYSTRAY/known-items        # SNI apps
+xfconf-query -c xfce4-panel -p /plugins/plugin-$SYSTRAY/known-legacy-items  # XEmbed apps
 ```
 
 The `known-items` list holds SNI app identifiers (D-Bus service names,
@@ -105,12 +116,12 @@ The fix is one xfconf property, which is what the plugin's own UI calls
 "Force single row":
 
 ```bash
-xfconf-query -c xfce4-panel -p /plugins/plugin-8/single-row -s true
+xfconf-query -c xfce4-panel -p /plugins/plugin-$SYSTRAY/single-row -s true
 ```
 
-The property id (`plugin-8` here) is per machine. Find it with the loop
-above; never hardcode it, because a different panel or a plugin removal
-renumbers it.
+The property id (`$SYSTRAY`, `8` here) is per machine. Find it with the
+enumeration loop above; never hardcode it, because a different panel or a
+plugin removal renumbers it.
 
 This is the fix for "why are these two icons sharing a space". It does not
 change legacy icons at all - they always had one slot each.
@@ -210,6 +221,9 @@ the result in one step:
 scripts/panel_ab.sh /tmp/strip.png
 ```
 
+The paths in this skill are relative to the skill's own directory. Run the
+commands from there, or prefix them with the skill's path.
+
 After any restart, confirm the panel actually came back and that its
 configuration survived:
 
@@ -217,7 +231,7 @@ configuration survived:
 pgrep -x xfce4-panel
 xdotool search --onlyvisible --name xfce4-panel getwindowgeometry
 xfconf-query -c xfce4-panel -p /panels/panel-1/plugin-ids
-xfconf-query -c xfce4-panel -p /plugins/plugin-8/single-row
+xfconf-query -c xfce4-panel -p /plugins/plugin-$SYSTRAY/single-row
 ```
 
 `plugin-ids` changing length, or `single-row` flipping back to false, means
@@ -234,6 +248,21 @@ crop, with the gap between each:
 
 ```bash
 python3 -I scripts/profile_args.py /tmp/strip.png 1700 220 9 36
+```
+
+The crop arguments are `x width y height` in screen coordinates, which is
+also image coordinates because `panel_ab.sh` captures the strip at full
+screen width starting at x=0. Pick the region that holds the tray - the
+systray wrapper's x range from `xwininfo -tree` gives it to you - and take
+`y` and `height` from the panel band, 9 and 36 on a 41px panel.
+
+The background colour defaults to `(46,46,51)`, the XFCE dark panel. On
+another theme the profiler would treat the panel itself as foreground and
+report one continuous run, so sample the background and pass it:
+
+```bash
+convert /tmp/strip.png -crop 1x1+900+20 +repage txt:-   # -> (46,46,51)
+python3 -I scripts/profile_args.py /tmp/strip.png 1700 220 9 36 46,46,51
 ```
 
 ```
@@ -287,16 +316,27 @@ dpkg overwrites any file it owns, without asking. So a patched
 `libsystray.so` at `/usr/lib/x86_64-linux-gnu/xfce4/panel/plugins/` is
 reverted by the next upgrade, silently.
 
-The detector:
+The detector for modified package files:
 
 ```bash
 dpkg -V xfce4-panel
 ```
 
-Empty output and exit 0 means the package is stock - nothing on disk has
-been modified. Any output names the modified files. Run it after an upgrade
-to confirm nothing was clobbered, and run it before concluding that a
-"permanent" fix will stick.
+Empty output and exit 0 means the package is stock - no file it owns has
+been modified. Any output names the modified files.
+
+Read that limit carefully: `dpkg -V` only looks at files dpkg owns. It says
+nothing about your own files, so it cannot tell you that a user-file
+customization survived. To prove that, record the value before the upgrade
+and compare after:
+
+```bash
+# before
+xfconf-query -c xfce4-panel -p /plugins/plugin-$SYSTRAY/single-row
+# after
+xfconf-query -c xfce4-panel -p /plugins/plugin-$SYSTRAY/single-row
+grep -A2 '#sn-button' ~/.config/gtk-3.0/gtk.css
+```
 
 What survives, and what does not:
 
@@ -310,16 +350,83 @@ What survives, and what does not:
 ## Adding your own app to the tray
 
 `Gtk.StatusIcon` still works for this and is the shortest path - it is the
-legacy XEmbed path, so it gets one slot each and no CSS weirdness. The
-reference implementation is `~/.local/bin/printer-queue-indicator`, a
-print-queue icon that follows CUPS state.
+legacy XEmbed path, so it gets one slot each and no CSS weirdness.
+
+A minimal tray icon that follows a condition:
+
+```python
+#!/usr/bin/python3
+"""Tray icon that reflects a printer's queue state."""
+
+import warnings
+
+# Gtk.StatusIcon is the legacy XEmbed tray API and every setter on it is
+# deprecated in GTK 3, so silence the warnings it raises on each poll.
+warnings.simplefilter("ignore", DeprecationWarning)
+
+import gi
+
+gi.require_version("Gtk", "3.0")
+from gi.repository import GLib, Gtk
+
+import cups
+
+
+def poll(icon):
+    try:
+        conn = cups.Connection()
+        jobs = [job for job in conn.getJobs().values()
+                if job["state"] not in (cups.IPP_JOB_CANCELED,
+                                        cups.IPP_JOB_ABORTED,
+                                        cups.IPP_JOB_COMPLETED)]
+        icon.set_from_icon_name("printer-symbolic" if not jobs else "printer-printing-symbolic")
+        icon.set_tooltip_text("%d queued job(s)" % len(jobs))
+    except Exception as exc:
+        icon.set_from_icon_name("printer-error-symbolic")
+        icon.set_tooltip_text("Print queue unavailable: %s" % exc)
+    return True
+
+
+icon = Gtk.StatusIcon()
+icon.set_from_icon_name("printer-symbolic")
+GLib.timeout_add_seconds(2, poll, icon)
+Gtk.main()
+```
+
+Note the API details this version of pycups and GTK 3 actually has:
+`cups.getJobs()` does not exist - jobs come from `cups.Connection().getJobs()`,
+which returns a dict keyed by job id whose entries carry `job["state"]`, not
+`job["job-state"]`. And the GTK 3 method is `set_from_icon_name`, not
+`set_from_icon`.
+
+Run it with the system interpreter, not whatever `python3` resolves to on
+`PATH` - a Homebrew or pyenv build has no `gi`:
+
+```bash
+/usr/bin/python3 tray-indicator.py
+```
+
+It needs `python3-gi` and `python3-cups` installed.
 
 Two details that matter:
 
-- **`NotShowIn=`, not `Hidden=true`.** In an autostart `.desktop` file,
-  `Hidden=true` stops the entry being listed but does not stop it launching
-  in every desktop environment. `NotShowIn=KDE;GNOME;Cinnamon;LXDE;Unity;`
-  is the one that actually prevents the launch elsewhere.
+- **Scope it with `OnlyShowIn=XFCE;`.** The Desktop Entry Specification keys
+  these off `XDG_CURRENT_DESKTOP`, and `OnlyShowIn` says where the entry
+  should show and run. `Hidden=true` is the wrong tool: the spec defines it
+  as "strictly equivalent to the `.desktop` file not existing at all, as far
+  as that user is concerned", which is a heavier hammer than a tray app
+  needs. Put the entry in `~/.config/autostart/` and give it an
+  `OnlyShowIn=XFCE;` line:
+
+  ```ini
+  [Desktop Entry]
+  Type=Application
+  Name=printer-queue-indicator
+  Exec=/home/you/.local/bin/printer-queue-indicator
+  OnlyShowIn=XFCE;
+  Terminal=false
+  ```
+
 - **Suppress the deprecation noise.** `Gtk.StatusIcon` is deprecated in
   GTK 3, so every setter call raises a `DeprecationWarning`. Filter it
   explicitly or the log fills with noise that hides real problems:

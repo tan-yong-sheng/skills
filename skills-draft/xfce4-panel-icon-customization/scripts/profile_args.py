@@ -7,6 +7,10 @@ import subprocess, re, sys
 # <crop_x> is an x within the image, not a screen x, unless the image was
 # captured at full screen width starting at x=0 (which is what panel_ab.sh
 # does). Profile a full-width strip and pass screen x directly.
+#
+# The background default is the XFCE dark panel. On another theme, sample the
+# panel's own background pixel and pass it:
+#   convert strip.png -crop 1x1+900+20 +repage txt:-
 
 if len(sys.argv) < 6:
     print(__doc__)
@@ -16,10 +20,14 @@ img = sys.argv[1]
 cx, cw, cy, ch = (int(v) for v in sys.argv[2:6])
 bg = tuple(int(v) for v in sys.argv[6].split(",")) if len(sys.argv) > 6 else (46, 46, 51)
 
-out = subprocess.run(
+proc = subprocess.run(
     ["convert", img, "-crop", "%dx%d+%d+%d" % (cw, ch, cx, cy), "+repage",
      "-depth", "8", "txt:-"],
-    capture_output=True, text=True).stdout
+    capture_output=True, text=True)
+if proc.returncode != 0:
+    sys.stderr.write("convert failed (exit %d): %s\n" % (proc.returncode, proc.stderr.strip()))
+    sys.exit(1)
+out = proc.stdout
 
 pts = {}
 for line in out.splitlines()[1:]:
