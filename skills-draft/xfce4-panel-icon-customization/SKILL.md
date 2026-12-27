@@ -11,7 +11,7 @@ description: >-
   GTK stylesheet route for icon padding, and how to verify the result on a
   live panel.
 metadata:
-  version: 1.0.0
+  version: 1.0.1
   created: "2026-12-27"
   updated: "2026-12-27"
   distinct_from: "x11-window-triage (that one is the general toolkit for looking at and driving windows; this one is the XFCE panel systray layout and appearance)"
@@ -87,9 +87,21 @@ The ground truth for "is this icon a real X window" is the panel's own window
 tree. Only legacy icons appear as children:
 
 ```bash
-xdotool search --onlyvisible --name xfce4-panel | head -1 | \
-  xargs -I{} xwininfo -id {} -tree | grep -E '^\s+0x'
+# The panel strip window: WM_CLASS is xfce4-panel and the window type is DOCK.
+panel_window() {
+    for w in $(xdotool search --class xfce4-panel); do
+        xprop -id "$w" _NET_WM_WINDOW_TYPE 2>/dev/null |
+            grep -q _NET_WM_WINDOW_TYPE_DOCK && { echo "$w"; return; }
+    done
+}
+
+panel_window | xargs -I{} xwininfo -id {} -tree | grep -E '^\s+0x'
 ```
+
+Do not use `xdotool search --name xfce4-panel` for this. It matches on the
+window title, and any window whose title merely contains that string matches
+too - a browser tab showing a page about the panel, for example. Match the
+class and the dock type instead; only the real panel strip has both.
 
 Each legacy icon shows up as a named child (`"IBus Panel"`,
 `"NetworkManager Applet"`, `"printer-queue-indicator"`). SNI icons show up
@@ -233,10 +245,14 @@ configuration survived:
 
 ```bash
 pgrep -x xfce4-panel
-xdotool search --onlyvisible --name xfce4-panel getwindowgeometry
+xdotool search --class xfce4-panel getwindowgeometry
 xfconf-query -c xfce4-panel -p /panels/panel-1/plugin-ids
 xfconf-query -c xfce4-panel -p /plugins/plugin-$SYSTRAY/single-row
 ```
+
+The `search --class` line can print more than one window (the panel keeps a
+utility window as well as the strip). The strip is the one whose geometry is
+a thin bar at a screen edge; `panel_ab.sh` picks it by window type.
 
 `plugin-ids` changing length, or `single-row` flipping back to false, means
 the restart went wrong. Fix the panel before touching the stylesheet again,
