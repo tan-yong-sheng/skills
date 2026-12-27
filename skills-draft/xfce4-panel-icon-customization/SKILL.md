@@ -224,6 +224,10 @@ scripts/panel_ab.sh /tmp/strip.png
 The paths in this skill are relative to the skill's own directory. Run the
 commands from there, or prefix them with the skill's path.
 
+The script restarts the panel, so the panel briefly disappears from the
+user's desktop. Say that before running it rather than doing it silently -
+it is reversible, but it is a visible change to someone's screen.
+
 After any restart, confirm the panel actually came back and that its
 configuration survived:
 
