@@ -7,9 +7,9 @@ description: >-
   must never be used for a Gutenprint queue, and how to tell "queue created"
   apart from "ink reached paper".
 metadata:
-  version: 1.0.2
+  version: 1.0.5
   created: "2026-12-27"
-  updated: "2026-12-27"
+  updated: "2026-12-28"
   sources:
     - "aaxyat gist, 'Canon PIXMA G2010 on modern macOS: printing via Gutenprint + scanning via SANE' (read 2026-12-27)"
     - "dankarization/canon-g2010-duplex README (read 2026-12-27)"
@@ -73,7 +73,7 @@ created the queue, so the queue already exists when it happens:
 - A `canonivec://` URI aborts the run with exit 1 and the message
   "error: the queue is pointing at the canonivec backend, which would inject
   IVEC XML into the print stream". The queue is left in CUPS - remove it with
-  `lpadmin -x Canon_G2010`.
+  `lpadmin -x Canon_G2010_bottom`.
 - Any other unexpected URI is a warning only: the script prints
   "warning: unexpected device URI, check it manually" and keeps going.
 
@@ -94,31 +94,72 @@ lsusb -d 04a9:183a
 # 2. Which model ids does CUPS offer?
 lpinfo -m 2>/dev/null | grep -i -E 'G2010|G2000|G3010'
 
-# 3. What URIs are visible right now? (repeat; usb:// is intermittent)
-for i in 1 2 3 4; do lpinfo -v 2>/dev/null | grep G2010; echo ---; done
+# 3. Which units are on the bus, and what is each one's serial?
+#    Repeat: usb:// shows up only on every other scan.
+for i in 1 2 3 4; do lpinfo -v 2>/dev/null | grep -io 'usb://Canon/[^ ]*G2010[^ ]*'; echo ---; done
 
 # 4. Create the queue and print a test page
-sudo scripts/install-canon-g2010.sh
+sudo scripts/install-canon-g2010.sh --name <queue> --serial <serial>
 ```
 
-The script's two knobs are at the top:
+Step 3 is the one that decides everything else: the serial in the URI is the
+only thing that distinguishes two identical G2010 units.
+
+## Naming the queue
+
+The queue name is free-form. The installer takes it as `--name` (or the
+`QUEUE` environment variable):
 
 ```bash
-QUEUE="Canon_G2010"
-PPD_MODEL="gutenprint.5.3://bjc-PIXMA-G3010/expert"
+sudo scripts/install-canon-g2010.sh --name Canon_G2010_bottom --serial <serial>
+sudo scripts/install-canon-g2010.sh --name Canon_G2010_top    --serial <serial>
+sudo scripts/install-canon-g2010.sh --name office_desk        --serial <serial>
 ```
 
-`Canon_G2010` is just the queue name this machine ended up with; rename it
-freely. To switch profile, edit `PPD_MODEL` to
-`gutenprint.5.3://bjc-G2000-series/expert` and re-run.
+- **Name**: anything CUPS accepts. Put the unit's identity in it, because
+  the name is what the print dialog and the tray icon show. If you give no
+  name, the installer derives `Canon_G2010_<serial>`, which is unique and
+  stable but says nothing about where the printer is.
+- **Serial**: which physical unit to bind to. Required as soon as two G2010
+  units are on the bus; with several units and no `--serial`, the installer
+  lists the serials it found and refuses to guess, because guessing is what
+  crosses the two queues.
+- **Force**: `--force` allows re-pointing an existing queue at a different
+  unit, or adding a second queue for a unit that already has one. Without
+  it the installer refuses both, so a re-run cannot silently swap the
+  printers.
+
+`PPD_MODEL` is still at the top of the script. To switch profile, edit it
+to `gutenprint.5.3://bjc-G2000-series/expert` and re-run.
+
+## Renaming a CUPS queue
+
+CUPS 2.4 has **no rename operation**. `lpadmin -p old -o printer-name=new`
+exits 0 and silently does nothing, and there is no `cupsadmin` binary and no
+rename entry point in `libcups` or `cupsd`. Renaming means delete and
+recreate:
+
+```bash
+uri=$(lpstat -v "$OLD" | sed 's/^device for [^:]*: //')
+lpadmin -x "$OLD"
+lpadmin -p "$NEW" -m gutenprint.5.3://bjc-PIXMA-G3010/expert \
+  -o PageSize=A4 -v "$uri" -o printer-is-shared=true -E
+```
+
+Read the device URI out of `lpstat -v` into a variable rather than typing the
+serial: the serial is the only thing that tells the two units apart, and
+copying it by hand is how the queues get crossed. Recreating the PPD with
+the same driver and `-o PageSize=A4` reproduces the same defaults. What is
+lost: the queue's job history and its "accepting requests since" timestamp.
+Both queues on this machine were renamed this way on 2026-12-28.
 
 ## Verifying the result
 
 ```bash
-lpstat -v Canon_G2010          # must start with usb://, never canonivec://
-lpstat -p Canon_G2010 -l
-lpq -P Canon_G2010
-lpstat -W completed -o Canon_G2010   # jobs that finished, no log needed
+lpstat -v Canon_G2010_bottom   # must start with usb://, never canonivec://
+lpstat -p Canon_G2010_bottom -l
+lpq -P Canon_G2010_bottom
+lpstat -W completed -o Canon_G2010_bottom   # jobs that finished, no log needed
 ```
 
 Then read the CUPS log for the filter chain:
@@ -164,17 +205,97 @@ Nothing here needs a service and nothing needs re-running after a reboot:
   `SYSTEMD_WANTS=""` for all `04a9` devices with a printer-class interface,
   which cancels the `configure-printer@usb-...` auto-queue trigger from
   `70-printers.rules`. That only suppresses *automatic* queue creation at
-  plug-in time; a queue created by `lpadmin` is untouched.
+  plug-in time; a queue created by `lpadmin` is untouched. A second,
+  identical unit plugged in later gets no queue of its own - create one with
+  `lpadmin` pinned to that unit's serial, rather than waiting for
+  auto-configuration.
 
-## State on this machine (2026-12-27)
+## State on this machine (2026-12-28)
 
-- Queue `Canon_G2010` exists, device URI
-  `usb://Canon/G2010%20series?serial=...&interface=1`, created by `root`.
+An example of the setup above, not the recipe. Two identical G2010 units are
+in use: printer A (serial `B2D06B`) and printer B (serial
+`20BD23`).
+
+- Queue `Canon_G2010_bottom` -> printer A, device URI
+  `usb://Canon/G2010%20series?serial=B2D06B&interface=1`.
+- Queue `Canon_G2010_top` -> printer B, device URI
+  `usb://Canon/G2010%20series?serial=20BD23&interface=1`, PPD
+  `gutenprint.5.3://bjc-PIXMA-G3010/expert` with
+  `-o PageSize=A4` (fresh Gutenprint PPDs default to Letter).
+- Both queues were renamed on 2026-12-28 (`Canon_G2010` -> `Canon_G2010_bottom`,
+  `Canon_G2010_b` -> `Canon_G2010_top`) by delete and recreate, because CUPS
+  2.4 cannot rename a queue. Recreated PPDs report the same defaults as the
+  originals: `*A4`, `*601x600dpi`, `*RGB`, `*Normal`.
 - Jobs 69 (CUPS test page) and 70 (a 25 MB PDF) both completed through
   `universal` -> `rastertogutenprint.5.3` -> `usb` with no errors in
   `/var/log/cups/error_log`.
-- **Paper output not yet confirmed by the user.** Treat printing as
-  unverified.
+- Printer B: job 85 (CUPS test page) completed through the same chain with
+  no errors.
+- Printer B, job 92 (a PDF) on 2026-12-28 00:30: the backend reported
+  "Finished page 1..." on the `Canon_G2010_top` queue before the user
+  cancelled the job at 00:31:03. The `Unable to send data to printer` that
+  follows is CUPS tearing down a cancelled job, not a separate fault. This
+  is the first sign of output reaching the top unit; the user has still not
+  confirmed ink on paper.
+- As of 2026-12-28 00:31 neither unit is on the USB bus (`lpinfo -v` offers
+  no `usb://Canon` device and `lsusb` shows no `04a9:183a`), so both queues
+  sit idle and a test print will hang until a unit is plugged in.
+
+## Two units, one model: how the queue picks the printer
+
+The `usb://` URI matches by VID/PID/**serial**. Two identical units are
+therefore told apart only by serial, and a queue whose URI names one serial
+ignores the other unit completely.
+
+**One queue per unit.** Each unit gets its own queue, pinned to its own
+serial. The installer does this:
+
+```bash
+sudo scripts/install-canon-g2010.sh --name <queue> --serial <serial>
+```
+
+Or by hand:
+
+```bash
+lpadmin -p Canon_G2010_top \
+  -m gutenprint.5.3://bjc-PIXMA-G3010/expert -o PageSize=A4 \
+  -v "usb://Canon/G2010%20series?serial=20BD23&interface=1" -E
+```
+
+**Dropping `?serial=` does not work.** A serial-less URI
+(`usb://Canon/G2010%20series?interface=1`) is accepted by `lpadmin` and the
+queue starts, but the backend never resolves a device: the job hangs at
+"Waiting for printer to become available", the backend process stays alive
+with no device claimed, and `error_log` records only `Started backend` with
+no error line. Measured on this machine (jobs 78 and 80, both hung
+indefinitely). Do not suggest it as a fix.
+
+**`Unable to send data to printer` on a serial-pinned queue.** The backend
+reaches the device and then fails to write. Two causes, in order of
+likelihood:
+
+1. A stale backend from an earlier job still holds the printer's USB
+   interface. The next job's backend cannot claim it and dies. The cure is
+   `sudo systemctl restart cups`; killing the PID needs root, and the
+   process survives `lpadmin -x` of its own queue.
+2. The PPD profile. Ruled out on this machine: two different PPDs
+   (`bjc-PIXMA-G3010/expert` and `bjc-G2000-series/expert`) failed
+   identically.
+
+**A first attempt that fails is normal.** A healthy unit also failed its
+first attempt on this machine: `Unable to send data to printer` ->
+`Job held for 300 seconds` -> `Job hold expired` -> `Job completed`. CUPS
+retries the job after the hold expires. A job that ends in `Job completed`
+went through the backend successfully - but see above, that is not proof of
+paper.
+
+**Do not re-run the installer without `--serial` to fix a queue.** The
+installer refuses to guess when several G2010 units are on the bus: it lists
+the serials it found and stops. And it refuses to re-point an existing queue
+at a different unit, or to give a second queue to a unit that already has
+one, unless you pass `--force`. Either way, the serial is the thing that
+decides which physical printer a queue belongs to - never the position of
+the queue in `lpstat` output.
 
 ## Troubleshooting
 
@@ -185,6 +306,9 @@ Nothing here needs a service and nothing needs re-running after a reboot:
 | Queue points at `canonivec://` | `lpstat -v <queue>` | Recreate with `usb://`; never use canonivec for Gutenprint |
 | Job accepted, nothing prints | `lpq -P <queue>`, error_log | Try `gutenprint.5.3://bjc-G2000-series/expert` |
 | Blank or garbled page | same | Same fallback; also check `PageSize=A4` (Gutenprint defaults to Letter) |
+| Second unit of the same model prints nothing | `lpstat -v <queue>` serial vs `cat /sys/bus/usb/devices/*/serial` | Queue is pinned to the other unit's serial. Give the second unit its own queue with its own serial; dropping `?serial=` does not work (see below) |
+| Installer stops with "N G2010 units are on the bus" | `lpinfo -v \| grep -io 'usb://Canon/[^ ]*G2010[^ ]*'` | Several units are connected. Re-run with `--serial <serial>` for the one you mean |
+| Installer stops with "queue ... already points at serial ..." | `lpstat -v` | That queue belongs to the other unit. Use a different `--name`, or pass `--force` to move it deliberately |
 
 ## Files
 
