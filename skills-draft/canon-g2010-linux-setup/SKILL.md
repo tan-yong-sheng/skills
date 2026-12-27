@@ -7,7 +7,7 @@ description: >-
   must never be used for a Gutenprint queue, and how to tell "queue created"
   apart from "ink reached paper".
 metadata:
-  version: 1.0.10
+  version: 1.0.11
   created: "2026-12-27"
   updated: "2026-12-28"
   sources:

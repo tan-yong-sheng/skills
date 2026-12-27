@@ -261,8 +261,12 @@ uninstall_printer() {
     # would change the decision below.
     lpstat -v 2>/dev/null | sed -e 's/^device for //' -e 's/: \(.*\)$/\t\1/' > "$tmp/queues"
     # Read the package state. "not installed" and "could not ask" are
-    # different answers, and so is "installed but not cleanly".
-    ivec_status=$(dpkg-query -W -f='${Status}' canon-ivec-driver 2>/dev/null || true)
+    # different answers, and so is "installed but not cleanly". dpkg-query
+    # says "no packages found matching" on stderr when the package was
+    # never in the database, and says nothing at all when the query itself
+    # failed.
+    ivec_status=$(dpkg-query -W -f='${Status}' canon-ivec-driver 2>"$tmp/ivec_err") || true
+    ivec_err=$(cat "$tmp/ivec_err" 2>/dev/null || true)
     case "$ivec_status" in
         "install ok installed")
             dependents=$(SKIP="$target" awk -F'\t' '$1 != ENVIRON["SKIP"] && $2 ~ /^canonivec:\/\// { print $1 }' "$tmp/queues")
@@ -276,7 +280,14 @@ uninstall_printer() {
             fi
             ;;
         "")
-            die "could not read the state of canon-ivec-driver; stopping here"
+            case "$ivec_err" in
+                *"no packages found matching"*)
+                    echo "note: canon-ivec-driver is not installed, nothing to remove there"
+                    ;;
+                *)
+                    die "could not read the state of canon-ivec-driver; the queue and its PPD are gone, but the package was left alone. Check it by hand with: dpkg-query -W -f='\${Status}' canon-ivec-driver"
+                    ;;
+            esac
             ;;
         *"not-installed"* | "deinstall ok"*)
             echo "note: canon-ivec-driver is not installed, nothing to remove there"
