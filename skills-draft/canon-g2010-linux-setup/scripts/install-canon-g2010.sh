@@ -4,6 +4,9 @@
 # Run it as root:
 #     sudo scripts/install-canon-g2010.sh --name <queue> --serial <serial>
 #
+# To take a printer back out instead of setting it up:
+#     sudo scripts/install-canon-g2010.sh --uninstall --name <queue>
+#
 # --name and --serial are optional when there is only one G2010 on the bus.
 # With two or more identical units on the bus, --serial is required: the
 # serial is the only thing that tells them apart. --name defaults to
@@ -32,6 +35,10 @@
 # Re-running this script is safe: every step updates the existing state
 # instead of duplicating it. The one thing it refuses to do silently is
 # re-point a queue at a different unit - that needs --force.
+#
+# --uninstall is the way back out: it deletes the queue, its PPD and the
+# canon-ivec-driver package. The shared Gutenprint packages stay, because
+# other printers on this machine may use them.
 
 set -euo pipefail
 export LC_ALL=C LANG=C
@@ -42,6 +49,7 @@ DEB_SHA256="11c848daf8b2dbf5d0ad607cb60ed76e55ff0847aebc85884b6c8217c7947b7d"
 QUEUE="${QUEUE:-}"
 SERIAL="${SERIAL:-}"
 FORCE=0
+UNINSTALL=0
 PPD_MODEL="gutenprint.5.3://bjc-PIXMA-G3010/expert"
 TESTPAGE="/usr/share/cups/data/testprint"
 
@@ -51,6 +59,7 @@ die() { printf 'error: %s\n' "$*" >&2; exit 1; }
 usage() {
     cat <<'EOF'
 usage: install-canon-g2010.sh [--name <queue>] [--serial <serial>] [--force]
+                               [--uninstall]
 
   --name    CUPS queue name to create or update. Must not contain a comma.
             Default: Canon_G2010_<serial> of the selected unit.
@@ -58,6 +67,11 @@ usage: install-canon-g2010.sh [--name <queue>] [--serial <serial>] [--force]
             than one G2010 is on the USB bus, because two identical units
             are told apart only by serial.
   --force   Allow re-pointing an existing queue at a different unit.
+  --uninstall
+            Remove the printer instead of setting it up: deletes the CUPS
+            queue, its PPD and the canon-ivec-driver package. The shared
+            Gutenprint packages are left alone. Jobs in flight are
+            cancelled first. Needs --name or --serial to pick the queue.
 
 QUEUE and SERIAL may also be given as environment variables.
 EOF
@@ -68,6 +82,7 @@ while [ $# -gt 0 ]; do
         --name)   QUEUE="${2:-}"; shift 2 ;;
         --serial) SERIAL="${2:-}"; shift 2 ;;
         --force)  FORCE=1; shift ;;
+        --uninstall) UNINSTALL=1; shift ;;
         -h|--help) usage; exit 0 ;;
         *) usage >&2; die "unknown argument: $1" ;;
     esac
@@ -99,14 +114,131 @@ install_ivec() {
     fi
 }
 
+# Teardown: remove the CUPS queue, its PPD and the Canon IVEC driver
+# package. The shared Gutenprint packages stay, because other printers on
+# this machine may use them. This works on the queue, not on the device,
+# so the printer does not have to be plugged in.
+uninstall_printer() {
+    say "Step 1: Finding the queue to remove"
+
+    if [ -z "$QUEUE" ] && [ -z "$SERIAL" ]; then
+        usage >&2
+        die "uninstall needs --name <queue> or --serial <serial> so the right queue is removed"
+    fi
+
+    # CUPS reads a comma in a destination as a list of destinations.
+    case "$QUEUE" in
+        *,*) die "queue name must not contain a comma: $QUEUE" ;;
+    esac
+
+    # lpstat -v prints one line per queue: "device for <queue>: <uri>".
+    lpstat -v 2>/dev/null | sed -e 's/^device for //' -e 's/: \(.*\)$/\t\1/' > "$tmp/queues"
+
+    target="$QUEUE"
+    if [ -n "$SERIAL" ]; then
+        # The serial is the physical unit, so it picks the queue even when
+        # the name is not what the user remembers.
+        target=""
+        while IFS=$'\t' read -r qname quri; do
+            [ -n "$qname" ] || continue
+            qserial=$(printf '%s\n' "$quri" | sed -n 's/.*[?&]serial=\([^&]*\).*/\1/p')
+            [ "$qserial" = "$SERIAL" ] || continue
+            target="$qname"
+            break
+        done < "$tmp/queues"
+        [ -n "$target" ] || die "no queue is bound to serial $SERIAL; run 'lpstat -v' to see the queues"
+        if [ -n "$QUEUE" ]; then
+            # CUPS compares queue names without case.
+            [ "$(printf '%s' "$target" | tr 'A-Z' 'a-z')" = "$(printf '%s' "$QUEUE" | tr 'A-Z' 'a-z')" ] \
+                || die "--name $QUEUE and --serial $SERIAL point at different queues ($target and $QUEUE); give only one of them"
+        fi
+    fi
+
+    # The name ends up in a path, so keep it to the characters CUPS allows
+    # in a destination name. No slash means no way out of the PPD directory.
+    case "$target" in
+        *[!A-Za-z0-9_.-]*) die "queue name has characters that are not allowed in a CUPS destination name: $target" ;;
+    esac
+
+    echo "ok: removing queue $target"
+
+    say "Step 2: Removing the queue and its PPD"
+    # Jobs in flight are aborted by the delete, so cancel them first and say
+    # so instead of letting them die quietly.
+    active_jobs=$(lpstat -o "$target" 2>/dev/null | grep -c . || true)
+    case "${active_jobs:-0}" in ''|*[!0-9]*) active_jobs=0 ;; esac
+    if [ "$active_jobs" -gt 0 ]; then
+        echo "cancelling $active_jobs job(s) in flight on $target; the teardown aborts them"
+        cancel -a "$target" || true
+    fi
+
+    if lpstat -p 2>/dev/null | awk -v want="$target" '$1 == "printer" && $2 == want { found = 1 } END { exit !found }'; then
+        lpadmin -x "$target" || die "lpadmin -x $target failed"
+        echo "ok: queue $target removed"
+    else
+        echo "note: queue $target does not exist, nothing to delete there"
+    fi
+
+    # CUPS 2.x removes the PPD with the queue. Check, because a PPD left
+    # behind is what makes a removed queue look like it is still there.
+    ppd="/etc/cups/ppd/$target.ppd"
+    if [ -f "$ppd" ]; then
+        rm -f "$ppd" || die "could not remove $ppd"
+        echo "ok: removed $ppd"
+    fi
+
+    say "Step 3: Removing the Canon IVEC driver package"
+    if dpkg-query -W -f='${Status}' canon-ivec-driver 2>/dev/null | grep -q 'install ok installed'; then
+        # Other queues may still want the IVEC backend. Say so before it
+        # goes, and say how to put it back.
+        others=$(awk -F'\t' -v skip="$target" '$1 != skip && $2 ~ /Canon/ { print $1 }' "$tmp/queues")
+        if [ -n "$others" ]; then
+            echo "warning: these other queues lose their Canon backend too:"
+            printf '         %s\n' $others
+            echo "         put the driver back with: sudo apt-get install canon-ivec-driver"
+        fi
+        if apt-get remove -y canon-ivec-driver; then
+            echo "ok: canon-ivec-driver removed"
+        else
+            echo "warning: apt-get remove canon-ivec-driver failed; remove it by hand"
+        fi
+    else
+        echo "note: canon-ivec-driver is not installed, nothing to remove there"
+    fi
+
+    say "Done"
+    cat <<EOF
+Removed:
+  queue     $target
+  PPD       /etc/cups/ppd/$target.ppd (if it was there)
+  package   canon-ivec-driver
+
+Left alone on purpose:
+  printer-driver-gutenprint, libgutenprint-common, libgutenprint9
+  (shared packages, other printers may use them)
+
+The XFCE tray indicator is a separate piece:
+  rm $HOME/.config/autostart/printer-queue-indicator.desktop
+  rm $HOME/.local/bin/printer-queue-indicator
+EOF
+}
+
 [ "$(id -u)" -eq 0 ] || die "run this with sudo: sudo $0"
+
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+
+if [ "$UNINSTALL" -eq 1 ]; then
+    for tool in lpadmin lpstat cancel dpkg-query apt-get; do
+        command -v "$tool" >/dev/null 2>&1 || die "missing required command: $tool"
+    done
+    uninstall_printer
+    exit 0
+fi
 
 for tool in curl sha256sum lpadmin lpinfo lpstat; do
     command -v "$tool" >/dev/null 2>&1 || die "missing required command: $tool"
 done
-
-tmp=$(mktemp -d)
-trap 'rm -rf "$tmp"' EXIT
 
 say "Step 1: Gutenprint driver (this is the one that prints)"
 if lpinfo -m 2>/dev/null | grep -q 'bjc-PIXMA-G3010'; then
@@ -319,8 +451,7 @@ What to do next:
                          canonctl maintenance only works on IVEC queues, and this
                          queue runs Gutenprint, so canonctl nozzle/clean will not
                          work here.
-  remove everything      lpadmin -x $QUEUE
-                         apt-get remove canon-ivec-driver
+  remove everything      sudo scripts/install-canon-g2010.sh --uninstall --name $QUEUE
 
 Printing is not verified until a page actually comes out of the G2010.
 EOF
