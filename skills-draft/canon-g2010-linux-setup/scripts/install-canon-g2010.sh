@@ -175,7 +175,7 @@ if [ -z "$uris" ]; then
     die "the printer was not found on USB, so the queue was not created"
 fi
 
-say "Step 3: Creating the CUPS queue $QUEUE"
+say "Step 3: Choosing the unit and creating the CUPS queue"
 
 # One line per unit: "<serial> <uri>". Two identical units are told apart
 # only by serial, so an arbitrary pick would cross them.
