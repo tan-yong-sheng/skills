@@ -11,9 +11,9 @@ description: >-
   GTK stylesheet route for icon padding, and how to verify the result on a
   live panel.
 metadata:
-  version: 1.0.1
+  version: 1.0.3
   created: "2026-12-27"
-  updated: "2026-12-27"
+  updated: "2026-12-28"
   distinct_from: "x11-window-triage (that one is the general toolkit for looking at and driving windows; this one is the XFCE panel systray layout and appearance)"
   sources:
     - url: "https://gitlab.xfce.org/xfce/xfce4-panel/-/raw/xfce4-panel-4.18.4/plugins/systray/sn-button.c"
@@ -376,7 +376,7 @@ A minimal tray icon that follows a condition:
 
 ```python
 #!/usr/bin/python3
-"""Tray icon that reflects a printer's queue state."""
+"""Tray icon that reflects the print queues' job state."""
 
 import warnings
 
@@ -391,14 +391,18 @@ from gi.repository import GLib, Gtk
 
 import cups
 
+DONE = (cups.IPP_JOB_CANCELED, cups.IPP_JOB_ABORTED, cups.IPP_JOB_COMPLETED)
+
 
 def poll(icon):
     try:
         conn = cups.Connection()
-        jobs = [job for job in conn.getJobs().values()
-                if job["state"] not in (cups.IPP_JOB_CANCELED,
-                                        cups.IPP_JOB_ABORTED,
-                                        cups.IPP_JOB_COMPLETED)]
+        jobs = []
+        for job_id, attrs in conn.getJobs(
+            requested_attributes=["job-id", "job-state", "job-printer-uri"]
+        ).items():
+            if attrs.get("job-state") not in DONE:
+                jobs.append(attrs)
         icon.set_from_icon_name("printer-symbolic" if not jobs else "printer-printing-symbolic")
         icon.set_tooltip_text("%d queued job(s)" % len(jobs))
     except Exception as exc:
@@ -415,9 +419,21 @@ Gtk.main()
 
 Note the API details this version of pycups and GTK 3 actually has:
 `cups.getJobs()` does not exist - jobs come from `cups.Connection().getJobs()`,
-which returns a dict keyed by job id whose entries carry `job["state"]`, not
-`job["job-state"]`. And the GTK 3 method is `set_from_icon_name`, not
-`set_from_icon`.
+which returns a dict keyed by job id. In its **plain** form the **values
+carry only `job-uri`**, so there is no `job["state"]` to read; the job state
+lives in the separate `conn.getJobAttributes(job_id)` call, under the key
+`job-state`. Iterating `getJobs().values()` and reading `job["state"]` raises
+`KeyError: 'state'`. Pass `requested_attributes=["job-id", "job-state",
+"job-printer-uri"]` to `getJobs()` and the same call returns the state and
+the owning queue per job, so a poll does not need one `getJobAttributes()`
+round trip per job (verified on pycups 2.0.1 against CUPS 2.4.7). And the
+GTK 3 method is `set_from_icon_name`, not `set_from_icon`.
+
+`getJobs()` spans **every** queue, so one poll can count jobs for all of
+them. Group them by `attrs["job-printer-uri"]` if you need to tell the
+printers apart; two identical models are told apart only by serial, and
+`conn.getDefault()` returns `None` when no default destination is set, so
+never key a tray icon off "the default printer".
 
 Run it with the system interpreter, not whatever `python3` resolves to on
 `PATH` - a Homebrew or pyenv build has no `gi`:

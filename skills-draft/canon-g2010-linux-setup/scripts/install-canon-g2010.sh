@@ -2,11 +2,16 @@
 # Set up a Canon PIXMA G2010 on Linux Mint.
 #
 # Run it as root:
-#     sudo /tmp/install-canon-g2010.sh
+#     sudo scripts/install-canon-g2010.sh --name <queue> --serial <serial>
+#
+# --name and --serial are optional when there is only one G2010 on the bus.
+# With two or more identical units on the bus, --serial is required: the
+# serial is the only thing that tells them apart. --name defaults to
+# Canon_G2010_<serial>. See --help for the full list.
 #
 # What this does, in order:
 #   1. Makes sure Gutenprint is installed (it already is on this machine).
-#   2. Finds the G2010 on USB.
+#   2. Finds the G2010 units on USB and picks one by serial.
 #   3. Creates the CUPS queue that actually prints: Gutenprint with the
 #      "Canon PIXMA G3010" profile. The G2010
 #      and the G3010 share the same print engine and the same BJRaster3
@@ -25,7 +30,8 @@
 # maintenance backend, not for printing on this printer.
 #
 # Re-running this script is safe: every step updates the existing state
-# instead of duplicating it.
+# instead of duplicating it. The one thing it refuses to do silently is
+# re-point a queue at a different unit - that needs --force.
 
 set -euo pipefail
 export LC_ALL=C LANG=C
@@ -33,12 +39,39 @@ export LC_ALL=C LANG=C
 DEB_URL="https://github.com/noble6/canon-universal-driver/releases/download/v1.9.3/canon-ivec-driver_1.9.3_amd64.deb"
 DEB_SHA256="11c848daf8b2dbf5d0ad607cb60ed76e55ff0847aebc85884b6c8217c7947b7d"
 
-QUEUE="Canon_G2010"
+QUEUE="${QUEUE:-}"
+SERIAL="${SERIAL:-}"
+FORCE=0
 PPD_MODEL="gutenprint.5.3://bjc-PIXMA-G3010/expert"
 TESTPAGE="/usr/share/cups/data/testprint"
 
 say() { printf '\n=== %s\n' "$*"; }
 die() { printf 'error: %s\n' "$*" >&2; exit 1; }
+
+usage() {
+    cat <<'EOF'
+usage: install-canon-g2010.sh [--name <queue>] [--serial <serial>] [--force]
+
+  --name    CUPS queue name to create or update. Must not contain a comma.
+            Default: Canon_G2010_<serial> of the selected unit.
+  --serial  Serial of the unit to bind the queue to. Required when more
+            than one G2010 is on the USB bus, because two identical units
+            are told apart only by serial.
+  --force   Allow re-pointing an existing queue at a different unit.
+
+QUEUE and SERIAL may also be given as environment variables.
+EOF
+}
+
+while [ $# -gt 0 ]; do
+    case "$1" in
+        --name)   QUEUE="${2:-}"; shift 2 ;;
+        --serial) SERIAL="${2:-}"; shift 2 ;;
+        --force)  FORCE=1; shift ;;
+        -h|--help) usage; exit 0 ;;
+        *) usage >&2; die "unknown argument: $1" ;;
+    esac
+done
 
 # The IVEC driver is optional: it cannot print on the G2010, it is here for
 # its CLI and its other model profiles. So a failure to install it is a
@@ -96,12 +129,12 @@ say "Step 2: Looking for the G2010 on USB"
 # Only the stock "usb://" URI is accepted. The "canonivec://" URI must never
 # be used for a Gutenprint queue: the canonivec backend injects IVEC XML
 # into the printer's data stream.
-uri=""
+uris=""
 attempt=1
 while [ "$attempt" -le 8 ]; do
-    uri=$(lpinfo -v 2>/dev/null | grep -i 'usb://Canon/.*G2010' | grep -o 'usb://[^ ]*' | head -n 1 || true)
-    if [ -n "$uri" ]; then
-        echo "ok: found $uri (scan $attempt)"
+    uris=$(lpinfo -v 2>/dev/null | grep -io 'usb://Canon/[^ ]*G2010[^ ]*' | sort -u || true)
+    if [ -n "$uris" ]; then
+        echo "ok: found $(printf '%s\n' "$uris" | wc -l | tr -d ' ') USB URI(s) (scan $attempt)"
         break
     fi
     echo "attempt $attempt: usb:// URI not listed yet, retrying in 2s"
@@ -109,15 +142,15 @@ while [ "$attempt" -le 8 ]; do
     sleep 2
 done
 
-if [ -z "$uri" ]; then
+if [ -z "$uris" ]; then
     # Fallback: run the usb backend directly. As root it can see the device
     # even when cupsd's own backend instance lost the claim race.
     echo "retrying with the usb backend directly"
-    uri=$(timeout 15 /usr/lib/cups/backend/usb < /dev/null 2>/dev/null \
-        | grep -i 'usb://.*G2010' | grep -o 'usb://[^ ]*' | head -n 1 || true)
+    uris=$(timeout 15 /usr/lib/cups/backend/usb < /dev/null 2>/dev/null \
+        | grep -io 'usb://Canon/[^ ]*G2010[^ ]*' | sort -u || true)
 fi
 
-if [ -z "$uri" ]; then
+if [ -z "$uris" ]; then
     echo "No Canon G2010 found on USB right now, so no queue was created."
     echo
     if command -v lsusb >/dev/null 2>&1; then
@@ -133,7 +166,7 @@ if [ -z "$uri" ]; then
     echo
     echo "Next: switch the printer on, wait about ten seconds, then"
     echo "run this same script again:"
-    echo "    sudo $0"
+    echo "    sudo $0 --name <queue> --serial <serial>"
     echo
     echo "The IVEC driver (step 5) still gets installed without the printer, so"
     echo "the rest of this script runs either way."
@@ -142,7 +175,95 @@ if [ -z "$uri" ]; then
     die "the printer was not found on USB, so the queue was not created"
 fi
 
-say "Step 3: Creating the CUPS queue $QUEUE"
+say "Step 3: Choosing the unit and creating the CUPS queue"
+
+# One line per unit: "<serial> <uri>". Two identical units are told apart
+# only by serial, so an arbitrary pick would cross them.
+units_file="$tmp/units"
+: > "$units_file"
+for u in $uris; do
+    s=$(printf '%s\n' "$u" | sed -n 's/.*[?&]serial=\([^&]*\).*/\1/p')
+    [ -n "$s" ] || continue
+    grep -q "^$s " "$units_file" || printf '%s %s\n' "$s" "$u" >> "$units_file"
+done
+unit_count=$(wc -l < "$units_file" | tr -d ' ')
+
+echo "G2010 units on the bus:"
+while read -r s u; do echo "  serial $s"; done < "$units_file"
+
+if [ -n "$SERIAL" ]; then
+    uri=$(awk -v want="$SERIAL" '$1 == want { print $2; exit }' "$units_file")
+    [ -n "$uri" ] || die "no G2010 with serial $SERIAL is on the USB bus right now"
+    echo "ok: using the unit with serial $SERIAL"
+elif [ "$unit_count" -eq 1 ]; then
+    uri=$(awk 'NR == 1 { print $2 }' "$units_file")
+    echo "ok: exactly one G2010 on the bus"
+else
+    echo "error: $unit_count G2010 units are on the bus and --serial was not given."
+    echo "       They are the same model, so the serial is the only thing that"
+    echo "       tells them apart. Pick one and re-run:"
+    while read -r s u; do echo "         --serial $s"; done < "$units_file"
+    die "refusing to guess which unit to set up"
+fi
+
+new_serial=$(printf '%s\n' "$uri" | sed -n 's/.*[?&]serial=\([^&]*\).*/\1/p')
+if [ -z "$QUEUE" ]; then
+    QUEUE="Canon_G2010_$new_serial"
+    echo "no --name given, using the derived queue name: $QUEUE"
+fi
+
+# CUPS reads a comma in a destination as a list of destinations, so
+# lpstat -v "a,b" looks up two queues and finds neither. Refuse the name
+# instead of letting a failed lookup pass for "this queue does not exist".
+case "$QUEUE" in
+    *,*) die "queue name must not contain a comma: $QUEUE" ;;
+esac
+
+# Guard against crossing the two units: an existing queue must not be
+# re-pointed at the other unit, and two queues must not end up on one unit.
+existing_uri=$(lpstat -v "$QUEUE" 2>/dev/null | sed -n 's/^device for [^:]*: //p' | head -n 1 || true)
+if [ -n "$existing_uri" ]; then
+    existing_serial=$(printf '%s\n' "$existing_uri" | sed -n 's/.*[?&]serial=\([^&]*\).*/\1/p')
+    if [ "$existing_serial" != "$new_serial" ]; then
+        [ "$FORCE" -eq 1 ] \
+            || die "queue $QUEUE already points at serial $existing_serial, not $new_serial; use --force to re-point it"
+        echo "warning: re-pointing queue $QUEUE from serial $existing_serial to $new_serial (--force)"
+    else
+        echo "ok: queue $QUEUE already points at serial $new_serial, updating it in place"
+    fi
+fi
+
+# Compare each queue's serial exactly and its name without case, instead
+# of grepping the URI text: one serial can be the prefix of another, and
+# CUPS treats queue names case-insensitively.
+queue_lower=$(printf '%s' "$QUEUE" | tr 'A-Z' 'a-z')
+other_queue=""
+lpstat -v 2>/dev/null | sed -e 's/^device for //' -e 's/: \(.*\)$/\t\1/' > "$tmp/queues"
+while IFS=$'\t' read -r qname quri; do
+    [ -n "$qname" ] || continue
+    qserial=$(printf '%s\n' "$quri" | sed -n 's/.*[?&]serial=\([^&]*\).*/\1/p')
+    [ "$qserial" = "$new_serial" ] || continue
+    if [ "$(printf '%s' "$qname" | tr 'A-Z' 'a-z')" = "$queue_lower" ]; then
+        continue
+    fi
+    other_queue="$qname"
+    break
+done < "$tmp/queues"
+if [ -n "$other_queue" ]; then
+    [ "$FORCE" -eq 1 ] \
+        || die "queue $other_queue already points at serial $new_serial; use --force to point $QUEUE at the same unit"
+    echo "warning: queue $other_queue also points at serial $new_serial (--force)"
+fi
+
+# Do not touch a queue that is printing. Re-installing the PPD of a queue
+# that still has jobs in flight can cancel or abort them, so let them
+# finish first.
+active_jobs=$(lpstat -o "$QUEUE" 2>/dev/null | grep -c . || true)
+case "${active_jobs:-0}" in ''|*[!0-9]*) active_jobs=0 ;; esac
+if [ "$active_jobs" -gt 0 ]; then
+    die "queue $QUEUE still has $active_jobs job(s) in flight; re-installing its PPD can abort them. Let them finish (lpstat -o $QUEUE) or cancel them (cancel -a $QUEUE), then re-run"
+fi
+
 lpadmin -p "$QUEUE" -E \
     -v "$uri" \
     -m "$PPD_MODEL" \
@@ -184,6 +305,10 @@ install_ivec
 
 say "Done"
 cat <<EOF
+Queue: $QUEUE
+Bound to serial: $new_serial
+Device URI: $uri
+
 What to do next:
   print a test page      lp -d $QUEUE $TESTPAGE
   make it the default    lpadmin -d $QUEUE
