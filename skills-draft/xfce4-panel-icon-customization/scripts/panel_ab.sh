@@ -49,9 +49,27 @@ fi
 
 pgrep -x xfce4-panel >/dev/null || { echo "PANEL NOT RUNNING"; exit 1; }
 
+# Find the panel strip window.
+#
+# `xdotool search --name xfce4-panel` matches on the window title, and any
+# window whose title merely contains that string matches too - a browser tab
+# showing a page about the panel, for example. Match the window CLASS and
+# require the dock type instead: only the real panel strip has both.
+find_panel_window() {
+    local w
+    for w in $(xdotool search --class xfce4-panel 2>/dev/null); do
+        if xprop -id "$w" _NET_WM_WINDOW_TYPE 2>/dev/null |
+           grep -q '_NET_WM_WINDOW_TYPE_DOCK'; then
+            printf '%s\n' "$w"
+            return 0
+        fi
+    done
+    return 1
+}
+
 # Wait for the panel window itself, not just the process.
 for _ in $(seq 1 10); do
-    wid=$(xdotool search --onlyvisible --name xfce4-panel 2>/dev/null | head -1)
+    wid=$(find_panel_window)
     [ -n "${wid:-}" ] && break
     sleep 1
 done
