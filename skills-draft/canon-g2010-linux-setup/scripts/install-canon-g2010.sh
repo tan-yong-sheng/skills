@@ -36,9 +36,11 @@
 # instead of duplicating it. The one thing it refuses to do silently is
 # re-point a queue at a different unit - that needs --force.
 #
-# --uninstall is the way back out: it deletes the queue, its PPD and the
-# canon-ivec-driver package. The shared Gutenprint packages stay, because
-# other printers on this machine may use them.
+# --uninstall is the way back out: it deletes the queue and its PPD. It
+# also removes the canon-ivec-driver package, but only when no other queue
+# still uses the IVEC backend, because that package is machine wide. The
+# shared Gutenprint packages always stay, because other printers on this
+# machine may use them.
 
 set -euo pipefail
 export LC_ALL=C LANG=C
@@ -69,9 +71,11 @@ usage: install-canon-g2010.sh [--name <queue>] [--serial <serial>] [--force]
   --force   Allow re-pointing an existing queue at a different unit.
   --uninstall
             Remove the printer instead of setting it up: deletes the CUPS
-            queue, its PPD and the canon-ivec-driver package. The shared
-            Gutenprint packages are left alone. Jobs in flight are
-            cancelled first. Needs --name or --serial to pick the queue.
+            queue and its PPD. The canon-ivec-driver package goes too, but
+            only when no other queue still uses the IVEC backend. The
+            shared Gutenprint packages are left alone. Jobs in flight are
+            cancelled first, and the teardown stops if any survive. Needs
+            --name or --serial to pick the queue.
 
 QUEUE and SERIAL may also be given as environment variables.
 EOF
@@ -134,24 +138,45 @@ uninstall_printer() {
     # lpstat -v prints one line per queue: "device for <queue>: <uri>".
     lpstat -v 2>/dev/null | sed -e 's/^device for //' -e 's/: \(.*\)$/\t\1/' > "$tmp/queues"
 
-    target="$QUEUE"
+    # lpstat -p prints the queue names CUPS knows about.
+    lpstat -p 2>/dev/null | awk '$1 == "printer" { print $2 }' > "$tmp/printer_names"
+
+    target=""
     if [ -n "$SERIAL" ]; then
         # The serial is the physical unit, so it picks the queue even when
-        # the name is not what the user remembers.
-        target=""
+        # the name is not what the user remembers. Two queues can point at
+        # one unit, so collect every match and refuse to guess.
+        : > "$tmp/serial_matches"
         while IFS=$'\t' read -r qname quri; do
             [ -n "$qname" ] || continue
             qserial=$(printf '%s\n' "$quri" | sed -n 's/.*[?&]serial=\([^&]*\).*/\1/p')
             [ "$qserial" = "$SERIAL" ] || continue
-            target="$qname"
-            break
+            printf '%s\n' "$qname" >> "$tmp/serial_matches"
         done < "$tmp/queues"
-        [ -n "$target" ] || die "no queue is bound to serial $SERIAL; run 'lpstat -v' to see the queues"
+
+        match_count=$(grep -c . "$tmp/serial_matches" || true)
+        case "${match_count:-0}" in ''|*[!0-9]*) match_count=0 ;; esac
+        if [ "$match_count" -eq 0 ]; then
+            die "no queue is bound to serial $SERIAL; run 'lpstat -v' to see the queues"
+        fi
         if [ -n "$QUEUE" ]; then
             # CUPS compares queue names without case.
-            [ "$(printf '%s' "$target" | tr 'A-Z' 'a-z')" = "$(printf '%s' "$QUEUE" | tr 'A-Z' 'a-z')" ] \
-                || die "--name $QUEUE and --serial $SERIAL point at different queues ($target and $QUEUE); give only one of them"
+            target=$(awk -v want="$QUEUE" 'tolower($0) == tolower(want) { print; exit }' "$tmp/serial_matches")
+            [ -n "$target" ] || die "--name $QUEUE is not bound to serial $SERIAL; the queues for that serial are: $(tr '\n' ' ' < "$tmp/serial_matches")"
+        elif [ "$match_count" -gt 1 ]; then
+            die "several queues are bound to serial $SERIAL ($(tr '\n' ' ' < "$tmp/serial_matches")); pick one with --name"
+        else
+            target=$(head -n 1 "$tmp/serial_matches")
         fi
+    else
+        # CUPS compares queue names without case, so take the spelling
+        # CUPS uses. A PPD path built from the typed spelling would miss
+        # the real file.
+        target=$(awk -v want="$QUEUE" 'tolower($0) == tolower(want) { print; exit }' "$tmp/printer_names")
+        if [ -z "$target" ]; then
+            target=$(awk -F'\t' -v want="$QUEUE" 'tolower($1) == tolower(want) { print $1; exit }' "$tmp/queues")
+        fi
+        [ -n "$target" ] || die "queue $QUEUE does not exist; run 'lpstat -v' to see the queues"
     fi
 
     # The name ends up in a path, so keep it to the characters CUPS allows
@@ -164,20 +189,28 @@ uninstall_printer() {
 
     say "Step 2: Removing the queue and its PPD"
     # Jobs in flight are aborted by the delete, so cancel them first and say
-    # so instead of letting them die quietly.
+    # so instead of letting them die quietly. If a job survives the cancel,
+    # stop: deleting the queue under a running job aborts it, and the user
+    # is not there to see that happen.
     active_jobs=$(lpstat -o "$target" 2>/dev/null | grep -c . || true)
     case "${active_jobs:-0}" in ''|*[!0-9]*) active_jobs=0 ;; esac
     if [ "$active_jobs" -gt 0 ]; then
         echo "cancelling $active_jobs job(s) in flight on $target; the teardown aborts them"
-        cancel -a "$target" || true
+        cancel -a "$target" || die "cancel -a $target failed; stopping here so no job is aborted by the queue delete"
+        # CUPS cancels in the background, so give it a moment and look again.
+        remaining="$active_jobs"
+        tries=1
+        while [ "$tries" -le 5 ] && [ "$remaining" -gt 0 ]; do
+            sleep 1
+            remaining=$(lpstat -o "$target" 2>/dev/null | grep -c . || true)
+            case "${remaining:-0}" in ''|*[!0-9]*) remaining=0 ;; esac
+            tries=$((tries + 1))
+        done
+        [ "$remaining" -eq 0 ] || die "$remaining job(s) are still queued on $target; stopping here so no job is aborted by the queue delete"
     fi
 
-    if lpstat -p 2>/dev/null | awk -v want="$target" '$1 == "printer" && $2 == want { found = 1 } END { exit !found }'; then
-        lpadmin -x "$target" || die "lpadmin -x $target failed"
-        echo "ok: queue $target removed"
-    else
-        echo "note: queue $target does not exist, nothing to delete there"
-    fi
+    lpadmin -x "$target" || die "lpadmin -x $target failed"
+    echo "ok: queue $target removed"
 
     # CUPS 2.x removes the PPD with the queue. Check, because a PPD left
     # behind is what makes a removed queue look like it is still there.
@@ -188,19 +221,22 @@ uninstall_printer() {
     fi
 
     say "Step 3: Removing the Canon IVEC driver package"
+    # The package is machine wide. Only a queue that uses the IVEC backend
+    # needs it; a Gutenprint queue (usb://) does not.
+    ivec_state="absent"
     if dpkg-query -W -f='${Status}' canon-ivec-driver 2>/dev/null | grep -q 'install ok installed'; then
-        # Other queues may still want the IVEC backend. Say so before it
-        # goes, and say how to put it back.
-        others=$(awk -F'\t' -v skip="$target" '$1 != skip && $2 ~ /Canon/ { print $1 }' "$tmp/queues")
-        if [ -n "$others" ]; then
-            echo "warning: these other queues lose their Canon backend too:"
-            printf '         %s\n' $others
-            echo "         put the driver back with: sudo apt-get install canon-ivec-driver"
-        fi
-        if apt-get remove -y canon-ivec-driver; then
+        dependents=$(awk -F'\t' -v skip="$target" '$1 != skip && $2 ~ /^canonivec:\/\// { print $1 }' "$tmp/queues")
+        if [ -n "$dependents" ]; then
+            echo "kept: canon-ivec-driver is still needed by these queues:"
+            printf '         %s\n' $dependents
+            echo "         remove it by hand with: sudo apt-get remove canon-ivec-driver"
+            ivec_state="kept"
+        elif apt-get remove -y canon-ivec-driver; then
             echo "ok: canon-ivec-driver removed"
+            ivec_state="removed"
         else
-            echo "warning: apt-get remove canon-ivec-driver failed; remove it by hand"
+            echo "error: apt-get remove canon-ivec-driver failed; remove it by hand"
+            ivec_state="failed"
         fi
     else
         echo "note: canon-ivec-driver is not installed, nothing to remove there"
@@ -211,16 +247,31 @@ uninstall_printer() {
 Removed:
   queue     $target
   PPD       /etc/cups/ppd/$target.ppd (if it was there)
-  package   canon-ivec-driver
+EOF
+    if [ "$ivec_state" = "removed" ]; then
+        echo "  package   canon-ivec-driver"
+    fi
+    cat <<EOF
 
 Left alone on purpose:
   printer-driver-gutenprint, libgutenprint-common, libgutenprint9
   (shared packages, other printers may use them)
+EOF
+    if [ "$ivec_state" = "kept" ]; then
+        echo "  package   canon-ivec-driver (another queue still uses the IVEC backend)"
+    fi
+    cat <<EOF
 
 The XFCE tray indicator is a separate piece:
   rm $HOME/.config/autostart/printer-queue-indicator.desktop
   rm $HOME/.local/bin/printer-queue-indicator
 EOF
+    if [ "$ivec_state" = "failed" ]; then
+        echo
+        echo "warning: the queue is gone, but canon-ivec-driver is still installed"
+        return 1
+    fi
+    return 0
 }
 
 [ "$(id -u)" -eq 0 ] || die "run this with sudo: sudo $0"
@@ -233,7 +284,7 @@ if [ "$UNINSTALL" -eq 1 ]; then
         command -v "$tool" >/dev/null 2>&1 || die "missing required command: $tool"
     done
     uninstall_printer
-    exit 0
+    exit $?
 fi
 
 for tool in curl sha256sum lpadmin lpinfo lpstat; do
