@@ -2,7 +2,7 @@
 name: setup-git-hooks
 description: Set up git pre-commit and pre-push hooks for a codebase. Picks a hook runner, puts the fast staged-file checks in pre-commit and the slower typecheck and tests in pre-push, adds a per-file token cap, and keeps CI as the real gate. Use when the user wants to add git hooks, set up Husky, configure lint-staged, add commit-time formatting, typechecking or testing, or block a push.
 metadata:
-  version: 0.1.0
+  version: 0.1.1
   created: "2026-12-28"
   updated: "2026-12-28"
   credits:
@@ -77,15 +77,39 @@ metadata:
       sha: "e040eac3d551e894f028b5a2a45b9d5c05f4f7e6"
       synced: "2026-12-28"
       role: reference
+    - url: "https://github.com/typicode/husky/blob/7d296330289b5c6e2feb1940efc3f218b3808e07/husky"
+      sha: "7d296330289b5c6e2feb1940efc3f218b3808e07"
+      synced: "2026-12-28"
+      role: reference
+    - url: "https://github.com/typicode/husky/blob/f6cc4108837863bfbd31a861fdd8422637a492b1/docs/troubleshoot.md"
+      sha: "f6cc4108837863bfbd31a861fdd8422637a492b1"
+      synced: "2026-12-28"
+      role: reference
+    - url: "https://github.com/pre-commit/pre-commit/blob/1c439b5a79d1c6ff9e36327f852e58e79452124c/pre_commit/commands/install_uninstall.py"
+      sha: "1c439b5a79d1c6ff9e36327f852e58e79452124c"
+      synced: "2026-12-28"
+      role: reference
+    - url: "https://github.com/evilmartians/lefthook/blob/b19dce6586f9011f881b550c1fc8ecee79c2c76d/internal/command/install.go"
+      sha: "b19dce6586f9011f881b550c1fc8ecee79c2c76d"
+      synced: "2026-12-28"
+      role: reference
+    - url: "https://github.com/lint-staged/lint-staged/blob/f28b2b6200dd88074422915b0d5030e1db1cdeef/README.md"
+      sha: "f28b2b6200dd88074422915b0d5030e1db1cdeef"
+      synced: "2026-12-28"
+      role: reference
     - "https://claude.dev/blog/the-work-after-you-open-a-pr/"
     - "https://claude.dev/blog/how-the-claude-code-team-thinks-about-verification/"
+    - "https://code.claude.com/docs/en/ship-command"
 ---
 
 # Setup git hooks
 
 A git hook is a speed bump. It catches a mistake in one second, on the machine
-that made it. It is not a gate: `git commit --no-verify` skips it, and an
-agent's commits may skip it entirely.
+that made it. It is not a gate: `git commit --no-verify` skips it, and so does
+Anthropic's `/ship` watch - during a watch Claude runs its own commits and
+pushes as `git -c core.hooksPath=/dev/null push`, so the repo's hooks are
+switched off for those turns. A plain `git commit` from an ordinary session
+does run them.
 
 Anthropic says it plainly:
 
@@ -286,12 +310,18 @@ things close that gap, and both are optional:
   > any false positives and ensure no one is impacted."
   > - <https://claude.dev/blog/how-the-claude-code-team-thinks-about-verification/>
 
+  In `enforce` the commit is blocked, and the blocked commit can carry its
+  reason in the message. Two blocks in a session and the third commit is let
+  through, "so Claude doesn't get stuck - Claude Code isn't perfect".
+
 Start the gate in `observe`. Do not add a `PreToolUse` or `PermissionRequest`
 hook on `Bash` to the repo's `.claude/settings.json` unless asked:
 Anthropic notes that "you can't run a watch if you have a `PreToolUse` or
 `PermissionRequest` hook on Bash in the `.claude/settings.json` of your
 repo", and the watch is the part of `/ship` that watches a PR - it also runs
-on its own as `/steward`.
+on its own as `/steward`. The collision is specific to those two events on
+`Bash`. A `Stop` hook, which is what Anthropic recommends for running the
+tests when Claude finishes, keeps working during a watch.
 
 The trade is real, and `mattpocock/course-video-manager` makes it: that repo
 has exactly the `PreToolUse` hook on `Bash` Anthropic warns about (it blocks

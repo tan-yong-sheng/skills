@@ -13,6 +13,17 @@ covers it.
 | prek | `uv tool install prek` | `.pre-commit-config.yaml`, or `prek.toml` | `prek install` |
 | plain git | none | `git config core.hooksPath .githooks` | `.githooks/pre-commit` |
 
+**One key, one owner.** Husky, lefthook and pre-commit all manage
+`core.hooksPath`, and two of them refuse to install if you have already set it
+by hand. pre-commit says:
+
+> "Cowardly refusing to install hooks with `core.hooksPath` set."
+
+lefthook says "Custom hooks paths are not supported by default" and points at
+`lefthook install --force` or `lefthook install --reset-hooks-path`. So pick
+one owner of that key - Husky, lefthook, pre-commit, or plain git - and do not
+set `core.hooksPath` by hand and then install a runner.
+
 ## Husky v9
 
 ```sh
@@ -24,14 +35,21 @@ The docs say `husky init` "creates a `pre-commit` script in `.husky/` and
 updates the `prepare` script in `package.json`."
 
 - Hooks live in `.husky/`, named after the git hook: `.husky/pre-commit`,
-  `.husky/pre-push`, `.husky/commit-msg`.
+  `.husky/pre-push`, `.husky/commit-msg`. The name must match exactly -
+  `precommit` and `pre-commit.sh` are not valid names.
 - Husky uses git's own `core.hooksPath` feature, so the hooks are committed and
   every clone gets them.
+- Husky runs the hook as `sh -e "$s" "$@"` with `node_modules/.bin` prepended
+  to `PATH`. `set -e` is therefore already on, and a bare `lint-staged`
+  resolves. Under plain git you need both yourself.
 - The `prepare` script it writes is what installs the hooks on every
   `npm install`. A fresh clone with no install has no hooks.
 - `HUSKY=0` turns the hooks off. Set it in CI if the install there is noise.
 - Husky no longer autoinstalls; run `husky init` once, and let `prepare` keep
   it working.
+- Uninstalling Husky leaves `core.hooksPath` pointing at `.husky/`, so
+  `.git/hooks/` stays ignored. `git config --unset core.hooksPath` puts it
+  back.
 - A hook file can be a bare command. This is the whole of mattpocock's live
   hook in `sandcastle`:
 
@@ -77,6 +95,11 @@ Two gotchas:
 - **lint-staged re-stages the files it fixed.** That is the point of a
   formatter hook, but it means a formatter hook does touch the index. A hook
   that sweeps in unrelated files is the failure mode, not the re-staging.
+- **The default file filter is `ACMR`** - added, copied, modified, renamed. A
+  deleted file is never handed to the task, so a secret scan or a token cap
+  running inside lint-staged never sees the deletion. lint-staged also hides
+  the unstaged hunks of a partially staged file while it runs, and puts them
+  back afterwards.
 
 ## lefthook
 
@@ -98,7 +121,8 @@ pre-push:
 ```
 
 `lefthook install` registers the hooks. `lefthook run <hook>` runs one hook by
-hand, which is how you test it without making a commit.
+hand, which is how you test it without making a commit. `lefthook.yml` is
+re-read on every run, so editing it does not need a reinstall.
 
 Keys used in the entries above: `jobs`, `name`, `run`, `files`, `glob`,
 `exclude`, `root`, `script`, `runner`, `tags`, `exclude_tags`, `skip`, and a

@@ -151,6 +151,34 @@ Quoted doctrine:
 > "Green CI and an approving bot review are not verdicts, because neither runs
 > the change as a user would."
 
+## Hook runner documentation
+
+The runner facts in `tooling.md` come from each project's own source.
+
+| Path | SHA | Date | What was read |
+|---|---|---|---|
+| `typicode/husky` `husky` | `7d296330289b5c6e2feb1940efc3f218b3808e07` | 2024-07-26 | the wrapper: `sh -e`, and the `PATH` it sets |
+| `typicode/husky` `docs/troubleshoot.md` | `f6cc4108837863bfbd31a861fdd8422637a492b1` | 2024-07-19 | hook names, uninstall, `core.hooksPath` |
+| `pre-commit/pre-commit` `pre_commit/commands/install_uninstall.py` | `1c439b5a79d1c6ff9e36327f852e58e79452124c` | 2023-07-01 | the refusal when `core.hooksPath` is set |
+| `evilmartians/lefthook` `internal/command/install.go` | `b19dce6586f9011f881b550c1fc8ecee79c2c76d` | 2026-12-16 | the same refusal, and the two ways out of it |
+| `lint-staged/lint-staged` `README.md` | `f28b2b6200dd88074422915b0d5030e1db1cdeef` | 2026-09-23 | the `ACMR` file filter, and the hidden unstaged hunks |
+
+The Claude Code product documentation is a different site from the claude.dev
+blog. From <https://code.claude.com/docs/en/ship-command>:
+
+> "During a watch, when Claude acts without a message from you, it writes its
+> git fetches, merges, commits, and pushes in the form
+> `git -c core.hooksPath=/dev/null push`."
+
+That is the mechanism behind the blog's claim that a watch's commits are not
+covered by the repo's hooks. The same page's reference table says the repo's
+git hooks "run" for the commit and push Claude Code runs itself, and only the
+watch turns skip them - so the collision is narrower than "agent commits skip
+hooks".
+
+Not used, because it could not be verified: `hook.<name>.command`, and the
+`SHELL_PATH` environment variable git uses to run hooks.
+
 ## What was searched and came back empty
 
 These were checked directly, and the negative result is part of the finding:
