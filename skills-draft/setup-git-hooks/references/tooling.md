@@ -170,7 +170,15 @@ looks like a clean check.
 
 ```sh
 pip install pre-commit
-pre-commit install
+pre-commit install --hook-type pre-commit --hook-type pre-push
+```
+
+`pre-commit install` on its own installs **only** the `pre-commit` hook. The
+`pre-push` hook has to be named with `--hook-type`, or it goes in as
+`default_install_hook_types` in `.pre-commit-config.yaml`:
+
+```yaml
+default_install_hook_types: [pre-commit, pre-push]
 ```
 
 Config is `.pre-commit-config.yaml`.

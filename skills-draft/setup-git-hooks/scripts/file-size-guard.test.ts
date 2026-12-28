@@ -1,13 +1,26 @@
 import { describe, expect, test } from "bun:test";
-import { mkdtempSync, rmSync, writeFileSync, mkdirSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync, mkdirSync, chmodSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 
-const GUARD = new URL("./file-size-guard.sh", import.meta.url).pathname;
+// A checkout path can contain a space, and URL.pathname keeps the escape.
+const GUARD = fileURLToPath(new URL("./file-size-guard.sh", import.meta.url));
+
+// chmod cannot stop root from reading a file, so that case is untestable here.
+const isRoot = typeof process.getuid === "function" && process.getuid() === 0;
 
 type Options = {
   /** Stage the files in a fresh git repo instead of passing them as arguments. */
   stage?: boolean;
+  /** Files written to the work tree after staging, so they stay unstaged. */
+  unstaged?: Record<string, string | Buffer>;
+  /** Run the guard from this directory inside the temp repo. */
+  cwd?: string;
+  /** Pass the file names as given instead of absolute paths. */
+  relative?: boolean;
+  /** Called with the temp directory after the files are written. */
+  prepare?: (dir: string) => void;
 };
 
 async function runGuard(
@@ -33,14 +46,26 @@ async function runGuard(
         { cwd: dir },
       );
       await config.exited;
-      const add = Bun.spawn(["git", "add", "--", ...names], { cwd: dir });
-      await add.exited;
+      if (names.length > 0) {
+        const add = Bun.spawn(["git", "add", "--", ...names], { cwd: dir });
+        await add.exited;
+      }
+      for (const [name, content] of Object.entries(options.unstaged ?? {})) {
+        const path = join(dir, name);
+        mkdirSync(join(path, ".."), { recursive: true });
+        writeFileSync(path, content);
+      }
     } else {
-      fullArgs = [...args, ...names.map((n) => join(dir, n))];
+      const paths = options.relative
+        ? ["--", ...names]
+        : names.map((n) => join(dir, n));
+      fullArgs = [...args, ...paths];
     }
 
+    options.prepare?.(dir);
+
     const proc = Bun.spawn(["bash", GUARD, ...fullArgs], {
-      cwd: dir,
+      cwd: options.cwd ? join(dir, options.cwd) : dir,
       stdout: "pipe",
       stderr: "pipe",
     });
@@ -100,12 +125,11 @@ describe("file-size-guard", () => {
   });
 
   test("stays silent in off mode", async () => {
-    const { code, out } = await runGuard(["--mode", "off"], {
+    const { code, out } = await runGuard(["--mode", "off", "--verbose"], {
       "big.md": "x".repeat(25_000),
     });
     expect(code).toBe(0);
-    expect(out).not.toContain("big.md");
-    expect(out).not.toContain("over the");
+    expect(out).toBe("");
   });
 
   test("honours a custom limit", async () => {
@@ -163,10 +187,64 @@ describe("file-size-guard", () => {
     const { code, out } = await runGuard(
       ["--mode", "block", "--verbose"],
       { "small.md": "hello\n" },
-      { stage: true },
+      { stage: true, unstaged: { "big.md": "x".repeat(25_000) } },
     );
     expect(code).toBe(0);
     expect(out).toContain("checked 1 file(s)");
+    expect(out).not.toContain("big.md");
+  });
+
+  test("checks nothing when nothing is staged", async () => {
+    const { code, out } = await runGuard(
+      ["--mode", "block", "--verbose"],
+      {},
+      { stage: true },
+    );
+    expect(code).toBe(0);
+    expect(out).toContain("checked 0 file(s)");
+  });
+
+  test("measures the staged content, not the working tree copy", async () => {
+    // The index holds the big file and the working tree copy is small. The
+    // commit would carry the big one, so the guard has to block.
+    const { code, out } = await runGuard(
+      ["--mode", "block", "--verbose"],
+      { "big.md": "x".repeat(25_000) },
+      { stage: true, unstaged: { "big.md": "small\n" } },
+    );
+    expect(code).toBe(1);
+    expect(out).toContain("checked 1 file(s)");
+    expect(out).toContain("big.md");
+  });
+
+  test("resolves staged paths from the repository root", async () => {
+    const { code, out } = await runGuard(
+      ["--mode", "block", "--verbose"],
+      { "src/big.md": "x".repeat(25_000) },
+      { stage: true, cwd: "src" },
+    );
+    expect(code).toBe(1);
+    expect(out).toContain("src/big.md");
+  });
+
+  test("checks every tracked file with --all-tracked", async () => {
+    const { code, out } = await runGuard(
+      ["--mode", "block", "--all-tracked", "--verbose"],
+      { "big.md": "x".repeat(25_000) },
+      { stage: true },
+    );
+    expect(code).toBe(1);
+    expect(out).toContain("checked 1 file(s)");
+  });
+
+  test("checks a file whose name starts with a dash", async () => {
+    const { code, out } = await runGuard(
+      ["--mode", "block"],
+      { "-big.md": "x".repeat(25_000) },
+      { relative: true },
+    );
+    expect(code).toBe(1);
+    expect(out).toContain("-big.md");
   });
 
   test("rejects an unknown mode", async () => {
@@ -179,5 +257,46 @@ describe("file-size-guard", () => {
     const { code, out } = await runGuard(["--limit", "many"], { "a.md": "x" });
     expect(code).toBe(2);
     expect(out).toContain("--limit must be a positive integer");
+  });
+
+  test("rejects a missing option value", async () => {
+    const { code, out } = await runGuard(["--limit"], {});
+    expect(code).toBe(2);
+    expect(out).toContain("--limit needs a value");
+  });
+
+  test("does not read the next flag as an option value", async () => {
+    const { code, out } = await runGuard(["--limit", "--mode", "warn"], {});
+    expect(code).toBe(2);
+    expect(out).toContain("--limit must be a positive integer");
+  });
+
+  test("rejects a chars-per-token of zero", async () => {
+    const { code, out } = await runGuard(["--chars-per-token", "0"], {
+      "small.md": "hello\n",
+    });
+    expect(code).toBe(2);
+    expect(out).toContain("--chars-per-token");
+  });
+
+  test("reads a limit with a leading zero as decimal", async () => {
+    // 05000 is 5000, not the octal 2560.
+    const { code, out } = await runGuard(
+      ["--mode", "block", "--limit", "05000"],
+      { "big.md": "x".repeat(20_000) },
+    );
+    expect(code).toBe(0);
+    expect(out).not.toContain("over the");
+  });
+
+  test.skipIf(isRoot)("fails when a file cannot be read", async () => {
+    const { code, out } = await runGuard(
+      ["--mode", "block"],
+      { "locked.md": "x".repeat(25_000) },
+      { prepare: (dir) => chmodSync(join(dir, "locked.md"), 0o000) },
+    );
+    expect(code).toBe(2);
+    expect(out).toContain("cannot read");
+    expect(out).toContain("locked.md");
   });
 });
