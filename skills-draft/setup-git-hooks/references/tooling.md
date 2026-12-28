@@ -24,6 +24,26 @@ lefthook says "Custom hooks paths are not supported by default" and points at
 one owner of that key - Husky, lefthook, pre-commit, or plain git - and do not
 set `core.hooksPath` by hand and then install a runner.
 
+## What git gives a hook
+
+`pre-commit` "takes no parameters". `commit-msg` takes the path to the file
+holding the proposed commit message. `pre-push` "is called with two parameters
+which provide the name and location of the destination remote", and the refs
+about to be pushed arrive on standard input, one line each:
+
+```
+<local-ref> SP <local-object-name> SP <remote-ref> SP <remote-object-name> LF
+```
+
+So `git push origin master:foreign` produces a line like
+`refs/heads/master 67890 refs/heads/foreign 12345`. If the remote ref does
+not exist yet, the last field is the all-zeroes object name; if the ref is
+being deleted, the first field is `delete`.
+
+Exit status is the whole contract. A non-zero exit from `pre-commit` "causes
+the `git commit` command to abort before creating a commit", and a non-zero
+exit from `pre-push` means "`git push` will abort without pushing anything".
+
 ## Husky v9
 
 ```sh
@@ -42,6 +62,15 @@ updates the `prepare` script in `package.json`."
 - Husky runs the hook as `sh -e "$s" "$@"` with `node_modules/.bin` prepended
   to `PATH`. `set -e` is therefore already on, and a bare `lint-staged`
   resolves. Under plain git you need both yourself.
+- Because the runner is `sh`, not your shebang, a hook file must be POSIX
+  `sh`. On a Debian-style system `sh` is dash, so `read -r -d ''` and
+  `comm -12 <(...)` fail at commit time. Put anything that needs bash in a
+  script and call it with `bash`.
+- `HUSKY=2` turns on `set -x` in the runner, which traces the hook as it runs.
+  That is the debugging switch.
+- The v8 header `#!/usr/bin/env sh` followed by
+  `. "$(dirname "$0")/_/husky.sh"` is deprecated; Husky prints "They WILL FAIL
+  in v10.0.0" about it. A v9 hook is a bare command list.
 - The `prepare` script it writes is what installs the hooks on every
   `npm install`. A fresh clone with no install has no hooks.
 - `HUSKY=0` turns the hooks off. Set it in CI if the install there is noise.

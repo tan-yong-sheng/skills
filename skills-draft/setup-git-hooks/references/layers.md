@@ -8,15 +8,22 @@ their skill files claim to do.
 Six repos, four hook setups. There is no single "mattpocock hook config";
 there is a house pattern that shows up in each repo.
 
-**Husky v9 in most repos.** The `prepare` script is `husky`, and the hook file
-has no shebang - it is a bare command list. `sandcastle/.husky/pre-commit` is
-the whole file:
+**Husky v9 in most repos.** The hook file has no shebang - it is a bare
+command list. `sandcastle/.husky/pre-commit` is the whole file:
 
 ```sh
-npx lint-staged
+# No lint-staged backup stash: refs/stash is shared by every worktree, so
+# parallel commits race on it. See scripts/check-no-partially-staged.mjs.
+node scripts/check-no-partially-staged.mjs
+npx lint-staged --no-stash
 ```
 
-**lefthook in `cookout`**, because it needs parallel jobs and per-glob scoping:
+`sandcastle` and `course-video-manager` set the npm `prepare` script to
+`husky`, which is what installs the hooks on every install. `cookout` has no
+`prepare` script, because it does not use Husky.
+
+**lefthook in `cookout`**, because it needs parallel jobs and per-glob scoping.
+`cookout/lefthook.yml`:
 
 ```yaml
 output:
@@ -27,8 +34,23 @@ pre-commit:
       run: scripts/refuse-partially-staged.sh
     - name: lint
       glob: "*.{js,ts,cjs,mjs,jsx,tsx}"
-      run: node scripts/lint-ratchet.ts
+      run: node scripts/lint-ratchet.ts --fix {staged_files}
+      stage_fixed: true
+    - name: format
+      glob: "*.{js,ts,cjs,mjs,jsx,tsx,json,jsonc,css,md}"
+      run: scripts/quiet.sh node_modules/.bin/biome format --write --reporter=concise --no-errors-on-unmatched --files-ignore-unknown=true {staged_files}
+      stage_fixed: true
+    - group:
+        parallel: true
+        jobs:
+          - name: types
+            run: node_modules/.bin/tsc --noEmit --incremental
+          - name: seams
+            run: scripts/quiet.sh node_modules/.bin/depcruise app packages/handler-example scripts --cache node_modules/.cache/depcruise && scripts/quiet.sh node_modules/.bin/depcruise packages/e2e/app --config packages/e2e/.dependency-cruiser.mjs --cache node_modules/.cache/depcruise-e2e
 ```
+
+The `types` job is the odd one out: it is the only typecheck in the file, and
+it runs in the parallel group with `seams`, after the lint and format jobs.
 
 **The canonical modern hook is `course-video-manager/.husky/pre-commit`:** one
 lint-staged call, then a list of cheap single-purpose check scripts.
@@ -48,7 +70,7 @@ pnpm run check:background-jobs
 pnpm run check:complexity
 ```
 
-Note `--concurrent false`: the checks below are not safe to run concurrently.
+Note `--concurrent false`: the checks run one after another.
 
 **The 5k-token cap is real, and it has two proven implementations.** It is not
 in `mattpocock/skills`; it is in his application repos.
@@ -94,10 +116,29 @@ file_list() {
 MAX_TOKENS=5500
 ```
 
-Staged files by default, every tracked file with `--all` for CI. Both
-implementations exclude generated, lock, docs, glossary and schema files, and
-**each exclusion carries a written justification in a comment**. Copy that
-habit, not just the number.
+Staged files by default, every tracked file with `--all` for CI. The two
+implementations differ in more than the number. `cookout` counts characters
+(`context.sourceCode.text.length`); `course-video-manager` counts bytes
+(`bytes=$(wc -c < "$file")`, then `tokens=$((bytes / 4))`). On a CJK file that
+is a three-fold difference in the threshold, so a guard written against one of
+them will not match the other.
+
+`course-video-manager` also carries an `EXCLUDE_PATTERNS` list, and **each
+exclusion carries a written justification in a comment** - why the file cannot
+be split, who owns it, that the list only shrinks. `cookout`'s config has a
+global `ignorePatterns` list instead, with no justifications:
+
+```json
+"ignorePatterns": [
+  "lint/canary/**",
+  "lint/fixers/**",
+  "lint/fixers-run/**",
+  "app/modules/sdk/lib/generated/**",
+  "coverage/**"
+],
+```
+
+Copy that habit, not just the number.
 
 **The pre-commit time budget is 2 seconds.** `cookout/scripts/lib/budgets.ts`:
 
@@ -149,7 +190,8 @@ keep the guardrail.
 **CI does not re-run what the hook ran - in one repo.** `cookout/AGENTS.md`
 says so explicitly: "It doesn't run lint, format, types or seams, since the
 pre-commit hook ran them on every commit." `sandcastle` does the opposite.
-Its hook is `npx lint-staged` and nothing else. Typecheck and tests live in
+Its hook is `check-no-partially-staged.mjs` and `lint-staged --no-stash`, and
+nothing else. Typecheck and tests live in
 `.github/workflows/ci.yml` (`npm run typecheck`, `npm run build`,
 `npm test`), and the agent workflow tells the agent to run them before
 committing: "Before committing, run `npm run typecheck` and `npm run test` to
@@ -272,29 +314,35 @@ human-only team can trust the hook, an agent-driven team cannot.
 
 | Layer | Runs | Budget | Holds | Enforced by |
 |---|---|---|---|---|
-| `pre-commit` | every commit, staged files only | 2 seconds | format, lint, secret scan, per-file token cap, partial-staging guard | the hook |
+| `pre-commit` | every commit, staged files only | under 2 seconds | refuse partial staging, format, lint, secret scan, token cap | the hook |
 | `pre-push` | every push | under 2 minutes | typecheck, unit tests | the hook |
 | CI | every push to the server | minutes | build, full test suite, e2e, the same checks | branch rules |
+
+The typecheck sits in `pre-push`, with one exception: an incremental typecheck
+that measurably fits inside the 2-second budget may stay in `pre-commit`, the
+way `mattpocock/cookout` does it. Say which you chose, and why.
 
 What that table takes from where:
 
 - **mattpocock:** the staged-files-only pre-commit, the cheap
   single-purpose-check list, the 2-second budget, the partial-staging guard,
-  and the 5000-token cap with a written justification per exclusion.
+  and the 5000-token cap, and the habit of writing down why a file is
+  excluded from a check.
 - **Anthropic:** CI carries every check, because the agent's commits skip the
   hook.
 - **pstack:** the rule-to-enforcer table, and the rule that a check has to
   fail on a real past mistake before it is allowed to block.
 
 **One deliberate addition.** The `pre-push` layer is this skill's own, not
-Matt's - he has no pre-push hook anywhere. It exists because a 2-second
-pre-commit budget has nowhere to put a typecheck, and a typecheck that does
-not fit in 2 seconds still has to run somewhere before a push lands. Putting it
-in `pre-push` keeps it out of `pre-commit`, where it would train `--no-verify`.
+Matt's - he has no hand-written pre-push hook in any of his repos. It exists
+because a 2-second pre-commit budget has nowhere to put a typecheck, and a
+typecheck that does not fit in 2 seconds still has to run somewhere before a
+push lands. Putting it in `pre-push` keeps it out of `pre-commit`, where it
+would train `--no-verify`.
 
 **One inherited correction.** `cookout` runs typecheck inside the pre-commit
-hook, in parallel with the other checks. That is a defensible choice in a repo
-with an incremental typechecker and a 2-second budget. This skill moves it to
-`pre-push` because the budget is a guide, not a law, and a typecheck that
-takes 8 seconds is the difference between a hook people keep and a hook people
-bypass.
+hook: `tsc --noEmit --incremental`, in the parallel group beside the `seams`
+job. That is a defensible choice in a repo with an incremental typechecker and
+a 2-second budget. This skill moves the typecheck to `pre-push` by default,
+because the budget is a guide, not a law, and a typecheck that takes 8
+seconds is the difference between a hook people keep and a hook people bypass.

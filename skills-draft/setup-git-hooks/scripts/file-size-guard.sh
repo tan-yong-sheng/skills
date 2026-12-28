@@ -5,14 +5,16 @@
 # never stages and never commits.
 #
 # Usage:
-#   file-size-guard.sh [--limit N] [--bytes-per-token N] [--mode off|warn|block]
+#   file-size-guard.sh [--limit N] [--chars-per-token N] [--mode off|warn|block]
 #                       [--exclude GLOB]... [--verbose] [FILE]...
 #
 # With no FILE arguments, checks the files staged for commit. Deleted, binary,
 # vendored, generated and lock files are skipped.
 #
-# Token count is an estimate: bytes divided by --bytes-per-token (default 4),
-# rounded up. It is not a real tokenizer.
+# Token count is an estimate: characters divided by --chars-per-token (default
+# 4), rounded up. It is not a real tokenizer. Characters, not bytes: a CJK
+# file is about three bytes per character, so a byte count would trip the
+# limit at a third of the intended size.
 #
 # Exit codes: 0 in off and warn modes; 1 in block mode when a file is over the
 # limit; 2 on a usage error.
@@ -20,7 +22,7 @@
 set -euo pipefail
 
 limit=5000
-bytes_per_token=4
+chars_per_token=4
 mode=warn
 verbose=0
 excludes=()
@@ -29,7 +31,7 @@ files=()
 while [ $# -gt 0 ]; do
   case "$1" in
     --limit) limit="${2:?--limit needs a value}"; shift 2 ;;
-    --bytes-per-token) bytes_per_token="${2:?--bytes-per-token needs a value}"; shift 2 ;;
+    --chars-per-token) chars_per_token="${2:?--chars-per-token needs a value}"; shift 2 ;;
     --mode) mode="${2:?--mode needs a value}"; shift 2 ;;
     --exclude) excludes+=("${2:?--exclude needs a value}"); shift 2 ;;
     --verbose) verbose=1; shift ;;
@@ -76,6 +78,16 @@ skip() {
   return 1
 }
 
+# Count Unicode code points without depending on the locale. In UTF-8 every
+# code point is one byte plus the continuation bytes (0x80-0xBF) that follow
+# it, so the count is the byte count minus the number of continuation bytes.
+count_chars() {
+  local bytes continuations
+  bytes=$(wc -c <"$1" | tr -d '[:space:]')
+  continuations=$(LC_ALL=C tr -cd '\200-\277' <"$1" | wc -c | tr -d '[:space:]')
+  printf '%d' "$((bytes - continuations))"
+}
+
 # Collect the file list: explicit arguments, else the staged set.
 if [ ${#files[@]} -eq 0 ]; then
   if ! git rev-parse --is-inside-work-tree >/dev/null 2>&1; then
@@ -96,8 +108,8 @@ for f in "${files[@]}"; do
   # Binary files carry a NUL byte; they have no meaningful token count.
   if ! LC_ALL=C grep -qI . "$f" 2>/dev/null; then continue; fi
   checked=$((checked + 1))
-  bytes=$(wc -c <"$f" | tr -d ' ')
-  tokens=$(( (bytes + bytes_per_token - 1) / bytes_per_token ))
+  chars=$(count_chars "$f")
+  tokens=$(( (chars + chars_per_token - 1) / chars_per_token ))
   if [ "$tokens" -gt "$limit" ]; then
     over=$((over + 1))
     if [ "$mode" != "off" ]; then
@@ -113,6 +125,10 @@ if [ "$verbose" -eq 1 ]; then
 fi
 
 if [ "$over" -eq 0 ]; then
+  exit 0
+fi
+
+if [ "$mode" = "off" ]; then
   exit 0
 fi
 

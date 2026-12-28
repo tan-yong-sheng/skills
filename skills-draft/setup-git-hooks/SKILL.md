@@ -2,7 +2,7 @@
 name: setup-git-hooks
 description: Set up git pre-commit and pre-push hooks for a codebase. Picks a hook runner, puts the fast staged-file checks in pre-commit and the slower typecheck and tests in pre-push, adds a per-file token cap, and keeps CI as the real gate. Use when the user wants to add git hooks, set up Husky, configure lint-staged, add commit-time formatting, typechecking or testing, or block a push.
 metadata:
-  version: 0.1.1
+  version: 0.1.2
   created: "2026-12-28"
   updated: "2026-12-28"
   credits:
@@ -33,6 +33,10 @@ metadata:
       sha: "356e486d4fcebaaf57464b4a27c9c232ff1c9733"
       synced: "2026-12-28"
       role: reference
+    - url: "https://github.com/mattpocock/sandcastle/blob/a7b46593c77f08eeba73a653b23c610ebc03feae/scripts/check-no-partially-staged.mjs"
+      sha: "a7b46593c77f08eeba73a653b23c610ebc03feae"
+      synced: "2026-12-28"
+      role: reference
     - url: "https://github.com/mattpocock/course-video-manager/blob/ba476c6f69b65e9bd63ad035095d0f9767209e16/.claude/hooks/block-npx-tsc.sh"
       sha: "ba476c6f69b65e9bd63ad035095d0f9767209e16"
       synced: "2026-12-28"
@@ -43,6 +47,14 @@ metadata:
       role: reference
     - url: "https://github.com/mattpocock/course-video-manager/blob/efe995bdf40b78212a52e3bdec3323fa61dac701/.sandcastle/implement-prd/prompt.md"
       sha: "efe995bdf40b78212a52e3bdec3323fa61dac701"
+      synced: "2026-12-28"
+      role: reference
+    - url: "https://github.com/mattpocock/course-video-manager/blob/fe6fba487ce66b29edebfc15b4093852e29a59dc/.husky/pre-commit"
+      sha: "fe6fba487ce66b29edebfc15b4093852e29a59dc"
+      synced: "2026-12-28"
+      role: reference
+    - url: "https://github.com/mattpocock/ai-hero-cli/blob/db0bc6317a3b3d291ee555523a2baf2d1061c7b5/.beads/hooks/pre-push"
+      sha: "db0bc6317a3b3d291ee555523a2baf2d1061c7b5"
       synced: "2026-12-28"
       role: reference
     - url: "https://github.com/mattpocock/cookout/blob/f708d83fa29fafaeacefa0445401103885e530a5/.oxlintrc.json"
@@ -61,6 +73,14 @@ metadata:
       sha: "6e0e14202cf64d546992ff4696d0fd5a06522493"
       synced: "2026-12-28"
       role: reference
+    - url: "https://github.com/mattpocock/cookout/blob/cd41d3641aa12f4764b7adfae45811c94dd5ba20/scripts/lint-ratchet.ts"
+      sha: "cd41d3641aa12f4764b7adfae45811c94dd5ba20"
+      synced: "2026-12-28"
+      role: reference
+    - url: "https://github.com/mattpocock/cookout/blob/68ad4fa37540b9309e1ac962ee8e3cf96505d616/scripts/commit.sh"
+      sha: "68ad4fa37540b9309e1ac962ee8e3cf96505d616"
+      synced: "2026-12-28"
+      role: reference
     - url: "https://github.com/mattpocock/cookout/blob/73b46bfdf75d8918d5be5fad96ea354d6a26852c/scripts/lib/budgets.ts"
       sha: "73b46bfdf75d8918d5be5fad96ea354d6a26852c"
       synced: "2026-12-28"
@@ -75,6 +95,10 @@ metadata:
       role: reference
     - url: "https://github.com/backnotprop/pstack/blob/e040eac3d551e894f028b5a2a45b9d5c05f4f7e6/skills/poteto-mode/SKILL.md"
       sha: "e040eac3d551e894f028b5a2a45b9d5c05f4f7e6"
+      synced: "2026-12-28"
+      role: reference
+    - url: "https://github.com/backnotprop/pstack/blob/177a8c0776f8b6cfccbef38808535e0141149e13/skills/setup-pstack/SKILL.md"
+      sha: "177a8c0776f8b6cfccbef38808535e0141149e13"
       synced: "2026-12-28"
       role: reference
     - url: "https://github.com/typicode/husky/blob/7d296330289b5c6e2feb1940efc3f218b3808e07/husky"
@@ -106,12 +130,8 @@ metadata:
 
 A git hook is a speed bump. It catches a mistake in one second, on the machine
 that made it. It is not a gate: `git commit --no-verify` skips it, and so does
-Anthropic's `/ship` watch - during a watch Claude runs its own commits and
-pushes as `git -c core.hooksPath=/dev/null push`, so the repo's hooks are
-switched off for those turns. A plain `git commit` from an ordinary session
-does run them.
-
-Anthropic says it plainly:
+Anthropic's `/ship` watch, which runs its own commits and pushes as
+`git -c core.hooksPath=/dev/null push`. Anthropic says it plainly:
 
 > "Furthermore, the commits and pushes made by Claude during the watch are not
 > affected by git hooks in your repo, so make sure any checks that need to be
@@ -125,25 +145,33 @@ hooks are the fast local copy of what CI already runs. CI is the gate.
 
 | Layer | Runs | Budget | Holds | Enforced by |
 |---|---|---|---|---|
-| `pre-commit` | every commit, staged files only | under 2 seconds | format, lint, secret scan, per-file token cap | the hook |
+| `pre-commit` | every commit, staged files only | under 2 seconds | refuse partial staging, format, lint, secret scan, token cap | the hook |
 | `pre-push` | every push | under 2 minutes | typecheck, unit tests | the hook |
 | CI | every push to the server | minutes | build, full test suite, e2e, the same checks | branch rules |
+
+The typecheck sits in `pre-push`, with one exception: an incremental typecheck
+that measurably fits inside the 2-second budget may stay in `pre-commit`, the
+way `mattpocock/cookout` does it. Say which you chose, and why.
 
 Two rules fall out of this table:
 
 - **Never put a slow check in `pre-commit`.** A hook that takes 30 seconds
   trains people to reach for `--no-verify`, which turns off every other check
   with it. Two seconds is the budget `mattpocock/cookout` writes down
-  (`PRE_COMMIT_SECONDS = 2` in `scripts/lib/budgets.ts`); treat it as the
-  ceiling to aim under, not a target to fill.
+  (`PRE_COMMIT_SECONDS = 2` in `scripts/lib/budgets.ts`); aim under it, do not
+  fill it.
 - **Every check in a hook needs a twin in CI.** A hook-only check is a check
-  that runs on one machine and nowhere else.
+  that runs on one machine and nowhere else. Git's own book notes that
+  client-side hooks are not copied on clone, so a policy that lives only in a
+  hook is not a policy:
+  <https://git-scm.com/book/en/v2/Customizing-Git-Git-Hooks>
 
-One layer here is this skill's own addition. mattpocock has **no pre-push hook
-anywhere** - not in `skills`, `sandcastle`, `cookout` or `course-video-manager`.
-The `pre-push` row exists because a 2-second pre-commit budget has nowhere to
-put a typecheck, and a typecheck too slow for the hook still has to run before
-a push lands.
+One layer here is this skill's own addition. mattpocock has no hand-written
+pre-push hook: across `skills`, `sandcastle`, `cookout`, `course-video-manager`
+and `dictionary-of-ai-coding` there is none, and the one `pre-push` path in
+the account - `ai-hero-cli/.beads/hooks/pre-push` - is machine-generated by a
+third-party issue tracker. The `pre-push` row exists because a 2-second
+pre-commit budget has nowhere to put a typecheck.
 
 ## Steps
 
@@ -153,12 +181,9 @@ Find out what already exists. Do not add a second hook runner to a repo that
 has one.
 
 ```sh
-ls package.json pnpm-lock.yaml yarn.lock bun.lockb Cargo.toml \
-   pyproject.toml go.mod Makefile 2>/dev/null
+ls package.json pnpm-lock.yaml yarn.lock bun.lockb Cargo.toml pyproject.toml go.mod Makefile 2>/dev/null
 git config core.hooksPath
-ls -d .husky .githooks 2>/dev/null
-ls lefthook.yml .pre-commit-config.yaml .lintstagedrc 2>/dev/null
-ls .github/workflows 2>/dev/null
+ls -d .husky .githooks lefthook.yml .pre-commit-config.yaml .lintstagedrc .github/workflows 2>/dev/null
 grep -A 20 '"scripts"' package.json 2>/dev/null
 ```
 
@@ -199,70 +224,78 @@ Staged files only. The hook reads the list from git; it never scans the tree.
 ```sh
 #!/usr/bin/env sh
 # Staged files only. -z keeps names with spaces or newlines intact.
+#
+# Husky v9 runs this with "sh -e" whatever the shebang says, and "sh" is dash
+# on Debian: stay POSIX. Anything that needs bash goes in a script.
 git diff --cached --name-only --diff-filter=ACMR -z |
-  while IFS= read -r -d '' f; do
-    [ -f "$f" ] || continue
-    # format, lint and secret-scan "$f" here
-  done
+  xargs -0 sh -c '
+    for f do
+      [ -f "$f" ] || continue
+      # format, lint and secret-scan "$f" here
+    done
+  ' sh
 ```
 
 Five checks fit here, in this order:
 
 0. **Refuse a partially staged file.** If a file is staged *and* has unstaged
    changes, a formatter judges text that is not what gets committed. Fail
-   before anything else runs:
+   before anything else runs. This needs bash, so it goes in a script,
+   `scripts/refuse-partially-staged.sh`:
 
-   ```sh
-   partial=$(comm -12 <(git diff --name-only | sort) \
-                       <(git diff --cached --name-only | sort))
+   ```bash
+   #!/usr/bin/env bash
+   set -euo pipefail
+   partial=$(comm -12 <(git diff --name-only | sort) <(git diff --cached --name-only | sort))
    [ -z "$partial" ] || { echo "Partially staged: $partial" >&2; exit 1; }
    ```
 
-   This is `mattpocock/cookout`'s `scripts/refuse-partially-staged.sh`,
-   nearly verbatim.
+   That is `mattpocock/cookout`'s `scripts/refuse-partially-staged.sh`. Call
+   it with `bash`, not `sh`.
 1. **Format** the staged files, if the repo has a formatter.
 2. **Lint** the staged files, if the repo has a linter.
 3. **Scan** the staged files for secrets, if the repo has a scanner.
 4. **Cap the file size**, with the guard script from this skill.
 
 **Copy the guard script into the repo first.** It lives in this skill at
-`scripts/file-size-guard.sh`; it is not part of the target repo yet:
+`scripts/file-size-guard.sh`, next to this file; it is not part of the target
+repo yet. `SKILL_DIR` is the directory this `SKILL.md` lives in, `HOOK_DIR` is
+the hook directory from the table in step 2:
 
 ```sh
-cp <skill dir>/scripts/file-size-guard.sh .githooks/file-size-guard.sh
-chmod +x .githooks/file-size-guard.sh
+cp "$SKILL_DIR/scripts/file-size-guard.sh" "$HOOK_DIR/file-size-guard.sh"
+chmod +x "$HOOK_DIR/file-size-guard.sh"
 ```
 
-Use the repo's hook directory from the table above - `.husky/file-size-guard.sh`
-under Husky, `.githooks/file-size-guard.sh` for plain git. Then call it from
-the hook:
+`HOOK_DIR` is `.husky` under Husky, `.githooks` for plain git. Then call it
+from the hook:
 
 ```sh
-bash .githooks/file-size-guard.sh --limit 5000 --mode warn
+bash "$HOOK_DIR/file-size-guard.sh" --limit 5000 --mode warn
 ```
 
 Call it with `bash`, not `sh`: the script uses bash arrays and
-`set -o pipefail`, so `sh` on a Debian-style system (dash) fails it with
-"Illegal option -o pipefail". If the target repo's hook is a POSIX `sh`
-script, call the guard the same way from inside it.
+`set -o pipefail`, which dash rejects. A POSIX `sh` hook can call it the same
+way from inside.
 
 Left to itself, the guard with no file arguments checks the staged set. Pass
 file names explicitly only when the hook has already narrowed them down.
 
-The cap is a per-file estimate of about 5000 tokens, computed as bytes divided
-by four. It is a heuristic, not a tokenizer, and it says so in its output. The
-default is `warn`, not `block`: a new check starts in observe mode, and it
-only starts blocking once you know its false-positive rate. Switch it to
-`--mode block` once the warnings are clean.
+The cap is a per-file estimate of about 5000 tokens, computed as characters
+divided by four - a heuristic, not a tokenizer. Characters, not bytes: a CJK
+file is about three bytes per character, so counting bytes would trip the
+limit at a third of the intended size. The default is `warn`, not `block`: a
+new check starts in observe mode and only blocks once you know its
+false-positive rate.
 
-The 5000 is not a number invented for this skill. `mattpocock/cookout`
-enforces exactly that limit as an oxlint rule - `.oxlintrc.json` carries
+The 5000 is not invented for this skill. `mattpocock/cookout` enforces
+exactly that limit as an oxlint rule - `.oxlintrc.json` carries
 `"local/max-file-tokens": ["error", { "max": 5000 }]` - and
 `mattpocock/course-video-manager` ships the same idea as a shell check with
-`MAX_TOKENS=5500`. Both exclude generated, lock, docs and schema files, and
-both carry a written justification for every exclusion. Copy that habit, not
-just the number: an exclusion nobody can explain is an exclusion that will
-quietly let a real file grow.
+`MAX_TOKENS=5500`. The two count different things, `cookout` characters and
+`course-video-manager` bytes, and only the second writes a justification next
+to every exclusion. Copy that habit: an exclusion nobody can explain quietly
+lets a real file grow.
 
 ### 4. Write `pre-push`
 
@@ -278,15 +311,12 @@ npm run test
 Use the script names the repo actually has. If the repo has no typecheck
 script, do not invent one; say so and move on.
 
-Where the typecheck goes is a judgement call, and mattpocock's own repos
-disagree with each other: `cookout` runs `types` inside the pre-commit hook,
-in parallel with the other jobs, because its typechecker is incremental and
-its budget is 2 seconds; `sandcastle` keeps typecheck and tests out of the
-hook entirely and has the agent run them before committing
-("Before committing, run `npm run typecheck` and `npm run test`", in
-`.sandcastle/implement-prompt.md`). Put it in `pre-push` unless the repo's
-typecheck is fast enough to fit the 2-second budget - and then say which
-choice you made and why.
+The typecheck goes in `pre-push`. mattpocock's own repos disagree: `cookout`
+runs `types` inside the pre-commit hook - `tsc --noEmit --incremental`, in
+the parallel group beside the `seams` job - because its typechecker is
+incremental and its budget is 2 seconds; `sandcastle` keeps typecheck and
+tests out of the hook entirely and has the agent run them before committing
+("Before committing, run `npm run typecheck` and `npm run test`").
 
 ### 5. Keep the agent layer honest
 
@@ -294,13 +324,10 @@ An agent working in the repo does not always pass through the git hook. Two
 things close that gap, and both are optional:
 
 - A **`verify` skill** in `.claude/skills/verify/SKILL.md` that runs the app
-  end to end. Anthropic's own guidance:
-
-  > "To codify how to start the simulator or run your app, create a skill
-  > called verify. Put it in a .claude/skills/ folder in your repo, as close to
-  > the relevant code as you can... Claude knows to use the verify skill before
-  > committing changes."
-  > - <https://claude.dev/blog/how-the-claude-code-team-thinks-about-verification/>
+  end to end, so the agent checks the real thing before committing.
+  Anthropic's guidance: "create a skill called verify... Claude knows to use
+  the verify skill before committing changes."
+  (<https://claude.dev/blog/how-the-claude-code-team-thinks-about-verification/>)
 
 - A **commit gate** that blocks a commit when the session did not run
   `/code-review` or `/verify`. Anthropic's modes are `off`, `observe` and
@@ -315,8 +342,8 @@ things close that gap, and both are optional:
   through, "so Claude doesn't get stuck - Claude Code isn't perfect".
 
 Start the gate in `observe`. Do not add a `PreToolUse` or `PermissionRequest`
-hook on `Bash` to the repo's `.claude/settings.json` unless asked:
-Anthropic notes that "you can't run a watch if you have a `PreToolUse` or
+hook on `Bash` to the repo's `.claude/settings.json` unless asked: Anthropic
+notes that "you can't run a watch if you have a `PreToolUse` or
 `PermissionRequest` hook on Bash in the `.claude/settings.json` of your
 repo", and the watch is the part of `/ship` that watches a PR - it also runs
 on its own as `/steward`. The collision is specific to those two events on
@@ -324,9 +351,8 @@ on its own as `/steward`. The collision is specific to those two events on
 tests when Claude finishes, keeps working during a watch.
 
 The trade is real, and `mattpocock/course-video-manager` makes it: that repo
-has exactly the `PreToolUse` hook on `Bash` Anthropic warns about (it blocks
-`npx tsc` and prints "Use `pnpm run typecheck` instead of `npx tsc`"), so
-the watch does not run there. Ask which the repo wants before adding it.
+has exactly the `PreToolUse` hook on `Bash` Anthropic warns about, so the
+watch does not run there. Ask which the repo wants before adding it.
 
 ### 6. Make CI the backstop
 
@@ -338,20 +364,33 @@ CI is a suggestion.
 
 A hook that has never fired is not a hook.
 
+The probe has to fail on purpose, or it proves nothing. Make the
+partial-staging guard fire: stage a file, then change it again so the staged
+copy and the working copy differ.
+
 ```sh
-echo test > hook-probe.txt
-git add hook-probe.txt
-git commit -m "probe"      # the hook must run, and must fail the commit
+printf 'one\n' > probe.txt
+git add probe.txt
+printf 'two\n' > probe.txt
+git commit -m "probe"      # the hook must refuse this commit
+```
+
+Staging here is deliberate - it is the test. Nothing is committed, so there
+is no probe commit to clean up. Unstage and delete the file when you are
+done:
+
+```sh
+git reset -- probe.txt
+rm probe.txt
 ```
 
 Then check:
 
-- [ ] `pre-commit` ran, and failed the commit when a check failed
-- [ ] `pre-push` ran, and failed the push when a check failed
+- [ ] `pre-commit` ran, and refused the commit above
+- [ ] `pre-push` ran, and refused a push when a check failed - break the
+      typecheck script on purpose, push, and watch the push stop
 - [ ] the same commands run in CI
 - [ ] `git commit --no-verify` skips the hook, and that is written down
-
-Delete the probe file and the probe commit.
 
 ## Rules
 
@@ -359,8 +398,7 @@ Delete the probe file and the probe commit.
   one time this was ignored, the skill that did it was deleted upstream:
   mattpocock's `setup-pre-commit` was removed because "its last step staged
   and committed every changed file, sweeping unrelated work-in-progress into
-  the commit" (changeset `remove-setup-pre-commit.md` in
-  <https://github.com/mattpocock/skills>). A hook that commits is not a hook.
+  the commit". A hook that commits is not a hook.
 - **Never touch unstaged files.** Every check runs against the staged set or
   the diff, never the working tree.
 - **Never use `--no-verify` to get a commit through.** If a check is wrong,
@@ -369,11 +407,9 @@ Delete the probe file and the probe commit.
   false positives, then promote it to blocking.
 - **Every rule needs an enforcer.** Write the table: rule, what enforces it,
   where it runs. A rule in an agent instruction file that nothing enforces is
-  a rule that gets broken. pstack's wording:
-
-  > "keep a table in the agent instruction file that pairs each rule with what
-  > enforces it"
-  > - <https://github.com/backnotprop/pstack>
+  a rule that gets broken. pstack's wording: "keep a table in the agent
+  instruction file that pairs each rule with what enforces it"
+  (`skills/poteto-mode/SKILL.md` in <https://github.com/backnotprop/pstack>).
 
 - **Report the count.** Say how many files were checked. "Done" without a
   count is not evidence.

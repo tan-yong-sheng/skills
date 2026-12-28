@@ -84,7 +84,8 @@ Repository: <https://github.com/mattpocock/sandcastle>
 
 | Path | SHA | Date | What was read |
 |---|---|---|---|
-| `.husky/pre-commit` | `caf7ecdd5ddcf8f859f8fa6ee4d734651550efb6` | 2026-10-31 | the live hook: `npx lint-staged`, nothing else |
+| `.husky/pre-commit` | `caf7ecdd5ddcf8f859f8fa6ee4d734651550efb6` | 2026-10-31 | the live hook: `check-no-partially-staged.mjs` and `npx lint-staged --no-stash` |
+| `scripts/check-no-partially-staged.mjs` | `a7b46593c77f08eeba73a653b23c610ebc03feae` | 2026-11-03 | the partial-staging guard the hook calls |
 | `.sandcastle/implement-prompt.md` | `c86f0518841fdf7fb71d9e7126abc6978db2eda9` | 2026-10-20 | where typecheck and test are run: by the agent, before committing |
 | `.github/workflows/ci.yml` | `661cc60e286abdf6a64a3b2ed2c4fb9dfb537e55` | 2026-12-28 | CI runs `npm run typecheck`, `npm run build`, `npm test` |
 | `.claude/settings.json` | `356e486d4fcebaaf57464b4a27c9c232ff1c9733` | 2026-10-31 | the permission allowlist: `git add:*` and `git commit:*`, but no `git push:*` |
@@ -96,9 +97,11 @@ Repository: <https://github.com/mattpocock/cookout>
 | Path | SHA | Date | What was read |
 |---|---|---|---|
 | `lefthook.yml` | `6c6d697aceb38365b971adbb425c4a1a77f250eb` | 2026-12-17 | the pre-commit job list and `stage_fixed: true` |
-| `.oxlintrc.json` | `f708d83fa29fafaeacefa0445401103885e530a5` | 2026-12-13 | `"local/max-file-tokens": ["error", { "max": 5000 }]` |
+| `.oxlintrc.json` | `f708d83fa29fafaeacefa0445401103885e530a5` | 2026-12-13 | `"local/max-file-tokens": ["error", { "max": 5000 }]`, and the global `ignorePatterns` list |
 | `lint/rules/max-file-tokens.js` | `b3d93411000012b03d6faa401c517d4edc7f60bb` | 2026-11-22 | the 5000-token rule, `CHARS_PER_TOKEN = 4` |
 | `scripts/refuse-partially-staged.sh` | `6e0e14202cf64d546992ff4696d0fd5a06522493` | 2026-11-22 | the partial-staging guard |
+| `scripts/lint-ratchet.ts` | `cd41d3641aa12f4764b7adfae45811c94dd5ba20` | 2026-11-23 | the lint job: only files already on the ratchet fail |
+| `scripts/commit.sh` | `68ad4fa37540b9309e1ac962ee8e3cf96505d616` | 2026-11-26 | the wrapper that fails when the commit stages nothing |
 | `scripts/lib/budgets.ts` | `73b46bfdf75d8918d5be5fad96ea354d6a26852c` | 2026-11-25 | `PRE_COMMIT_SECONDS = 2` |
 | `AGENTS.md` | `d323f2ab5d36d283ff77e19214fe26cf3e19bc28` | 2026-12-27 | CI does not repeat what the hook ran |
 
@@ -118,10 +121,42 @@ Repository: <https://github.com/mattpocock/course-video-manager>
 
 | Path | SHA | Date | What was read |
 |---|---|---|---|
-| `scripts/check-file-tokens.sh` | `fbc90f1afca970b41493b1c1d928ee7333a5c4df` | 2026-11-22 | `MAX_TOKENS=5500`, staged-by-default file list, justified exclusions |
+| `scripts/check-file-tokens.sh` | `fbc90f1afca970b41493b1c1d928ee7333a5c4df` | 2026-11-22 | `MAX_TOKENS=5500`, staged-by-default file list, justified exclusions; it counts BYTES |
+| `.husky/pre-commit` | `fe6fba487ce66b29edebfc15b4093852e29a59dc` | 2026-11-22 | the canonical modern hook: one lint-staged call, then the check scripts |
 | `.claude/hooks/block-npx-tsc.sh` | `ba476c6f69b65e9bd63ad035095d0f9767209e16` | 2026-07-16 | the `PreToolUse` Bash hook that blocks `npx tsc` |
 | `.claude/settings.json` | `a8463173f8ec87f3f3f5a194b9e5109debe23051` | 2026-10-07 | registers that hook |
 | `.sandcastle/implement-prd/prompt.md` | `efe995bdf40b78212a52e3bdec3323fa61dac701` | 2026-12-17 | "Do not close the sub-issue yourself. Do not push the branch." |
+
+### ai-hero-cli
+
+Repository: <https://github.com/mattpocock/ai-hero-cli>
+
+| Path | SHA | Date | What was read |
+|---|---|---|---|
+| `.beads/hooks/pre-push` | `db0bc6317a3b3d291ee555523a2baf2d1061c7b5` | 2026-04-15 | the only `pre-push` path in the account, and it is machine-generated |
+
+The file is 781 bytes and says so itself:
+
+> "--- BEGIN BEADS INTEGRATION v1.0.0 --- This section is managed by beads.
+> Do not remove these markers."
+
+All it does is call `bd hooks run pre-push`, the issue tracker. It is not a
+lint or test gate, so it is not evidence of a push-time check.
+
+### The two token checks do not count the same thing
+
+Neither is a real tokenizer, and they disagree on anything that is not ASCII.
+
+- `cookout` counts CHARACTERS: `context.sourceCode.text.length / 4`. JavaScript
+  `.length` counts UTF-16 code units, so an emoji counts as two.
+- `course-video-manager` counts BYTES: `wc -c`, then `bytes / 4`. A CJK
+  character is three UTF-8 bytes, so it counts as three.
+
+For ASCII text the two agree exactly. For CJK the byte count reads about three
+times too high. For emoji the byte count reads four times the character count,
+and the two character counts still differ by two, because the script shipped
+with this skill counts Unicode code points while `cookout` counts UTF-16 code
+units. Expect a slightly lower number than `cookout` on a file with emoji.
 
 ## pstack
 
@@ -192,6 +227,43 @@ These were checked directly, and the negative result is part of the finding:
   `course-video-manager` and `dictionary-of-ai-coding` returns nothing. The one
   hit in the whole org is `mattpocock/ai-hero-cli/.beads/hooks/pre-push`, which
   is generated by a third-party issue tracker and is not a check.
+
+An absence cannot be pinned to a file, so it is pinned to the tree that was
+listed. Each row is the commit whose full recursive tree was read:
+
+| Repository | SHA of the listed tree | Hook files in it |
+|---|---|---|
+| `mattpocock/skills` | `a4351dd7ce7ab86cc94a183efb05abaccbae2470` | none |
+| `mattpocock/sandcastle` | `07e7d9626187d0c9deb73b7ad4a053057716d583` | `.husky/pre-commit` only |
+| `mattpocock/cookout` | `6bb7787c8cfc69a4830d35ff65251af29df3bedb` | `lefthook.yml` only |
+| `mattpocock/course-video-manager` | `132287c0bf782c4438088cf0d94427a12b83e05a` | `.husky/pre-commit` only |
+| `mattpocock/dictionary-of-ai-coding` | `8a56b8ae80dd184f83a958e898516bff52653633` | `.husky/pre-commit` only |
+| `mattpocock/ai-hero-cli` | `2978c525c8ee17e26f45304e64e656af15f36dd4` | `.beads/hooks/{pre-commit,pre-push,post-merge,post-checkout,prepare-commit-msg}` |
+
+## Git's own documentation
+
+Two pages from git-scm.com. They are not versioned by commit, so they stay
+unpinned, but they are the authority for the hook contract in `tooling.md`.
+
+<https://git-scm.com/docs/githooks>
+
+- `pre-commit` "takes no parameters".
+- `commit-msg` "is given two parameters: the name of the file that holds the
+  proposed commit log message, and the name of the commit message".
+- `pre-push` "takes two parameters, the name of the remote and the location of
+  the remote", and the refs to be pushed arrive on standard input, one per
+  line, as `<local ref> SP <local object name> SP <remote ref> SP <remote
+  object name> LF`.
+- "If the hook exits with a non-zero status, the push is aborted" - and the
+  same for `pre-commit`, where a non-zero exit aborts the commit.
+
+<https://git-scm.com/book/en/v2/Customizing-Git-Git-Hooks>
+
+> "It's important to note that client-side hooks are not copied when you clone
+> a repository. If your intent with these scripts is to enforce a policy,
+> you'll probably want to do that on the server side."
+
+That is why every check in a hook needs a twin in CI.
 
 ## On the 5000-token number
 

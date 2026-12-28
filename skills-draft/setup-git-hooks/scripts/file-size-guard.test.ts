@@ -73,6 +73,26 @@ describe("file-size-guard", () => {
     expect(out).toContain("6250 tokens");
   });
 
+  test("counts characters, not bytes, for multi-byte text", async () => {
+    // 20,000 CJK characters are 60,000 bytes. A byte count would read this as
+    // 15,000 tokens; the character count reads it as 5,000, which is the
+    // number cookout's max-file-tokens rule would report.
+    const cjk = "\u4e2d".repeat(20_000);
+    const atLimit = await runGuard(
+      ["--mode", "block", "--limit", "5000"],
+      { "cjk.md": cjk },
+    );
+    expect(atLimit.code).toBe(0);
+    expect(atLimit.out).not.toContain("over the");
+
+    const overLimit = await runGuard(
+      ["--mode", "block", "--limit", "4999"],
+      { "cjk.md": cjk },
+    );
+    expect(overLimit.code).toBe(1);
+    expect(overLimit.out).toContain("5000 tokens");
+  });
+
   test("warns without blocking by default", async () => {
     const { code, out } = await runGuard([], { "big.md": "x".repeat(25_000) });
     expect(code).toBe(0);
@@ -85,6 +105,7 @@ describe("file-size-guard", () => {
     });
     expect(code).toBe(0);
     expect(out).not.toContain("big.md");
+    expect(out).not.toContain("over the");
   });
 
   test("honours a custom limit", async () => {
